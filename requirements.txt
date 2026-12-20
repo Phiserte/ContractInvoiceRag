@@ -1,0 +1,4 @@
+strands-agents[ollama,anthropic]
+pytest
+pypdf
+python-dotenv

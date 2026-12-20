@@ -1,0 +1,5 @@
+[chunks] R: 63 chunks, tokens min/median/max = 37/481/501
+[chunks] O: 94 chunks, tokens min/median/max = 171/456/500
+[rates] 71 rows
+[invoices] parsed 50/50 ok; failed: 0
+[no text layer] 3 pages: O p8, O p13, O p18
