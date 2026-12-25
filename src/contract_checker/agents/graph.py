@@ -6,13 +6,15 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langchain_core.tools import InjectedToolCallId, StructuredTool, tool
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import InjectedState, ToolNode
-from langgraph.types import Command
+from langgraph.types import Command, RetryPolicy, interrupt
 
+from contract_checker.agents.breaker import MODEL_BREAKER, is_transient
 from contract_checker.agents.config import Settings
 from contract_checker.observability import event, span, tally
 from contract_checker.agents.registry import AGENTS, AgentSpec
 from contract_checker.agents.schemas import AuditReport, LineFinding, Status
 from contract_checker.agents.tools import TOOLS
+from contract_checker.onboarding.agent_tools import submit_proposal
 from contract_checker.tools.invoices import get_invoice
 
 
@@ -56,15 +58,18 @@ def without_repeated_clauses(messages: list) -> list:
     return out
 
 
+MAX_UNASKED_AUDITS = 5
+
+
 class State(MessagesState):
-    invoice_id: str
+    subject: str  # the invoice or document this run is about
     report: dict | None
     failure: str | None
 
 
 @tool
 def submit_report(verdict: Status, lines: list[LineFinding], summary: str,
-                  invoice_id: Annotated[str, InjectedState("invoice_id")],
+                  invoice_id: Annotated[str, InjectedState("subject")],
                   tool_call_id: Annotated[str, InjectedToolCallId]) -> Command:
     """Submit the final audit. Include exactly one entry per invoice line."""
     expected = sorted(l["line_no"] for l in get_invoice(invoice_id)["lines"])
@@ -79,6 +84,9 @@ def submit_report(verdict: Status, lines: list[LineFinding], summary: str,
                            "messages": [ToolMessage("Report accepted.", tool_call_id=tool_call_id)]})
 
 
+SUBMIT_TOOLS = {t.name: t for t in (submit_report, submit_proposal)}
+
+
 def make_spawn_tool(spec: AgentSpec, model, settings: Settings) -> StructuredTool:
     """A tool that runs another registered agent with a fresh context and returns its answer."""
     menu = "\n".join(f"- {n}: {AGENTS[n].description}" for n in spec.spawns)
@@ -87,7 +95,9 @@ def make_spawn_tool(spec: AgentSpec, model, settings: Settings) -> StructuredToo
                     messages: Annotated[list, InjectedState("messages")]) -> str:
         if agent_name not in spec.spawns:
             raise ValueError(f"agent_name must be one of {list(spec.spawns)}")
-        used = sum(c["name"] == "spawn_agent" for m in messages if isinstance(m, AIMessage) for c in m.tool_calls)
+        asked = max((n for n, m in enumerate(messages) if m.type == "human"), default=0)
+        used = sum(c["name"] == "spawn_agent" for m in messages[asked:] if isinstance(m, AIMessage)
+                   for c in m.tool_calls)
         if used > settings.max_spawns:
             raise ValueError(f"spawn limit of {settings.max_spawns} reached; use your own tools")
         child = build_graph(AGENTS[agent_name], model, settings)
@@ -102,18 +112,22 @@ def make_spawn_tool(spec: AgentSpec, model, settings: Settings) -> StructuredToo
         spawn_agent, description=f"Start a helper agent for a focused sub-task. Available:\n{menu}")
 
 
-def initial_state(task: str, invoice_id: str = "") -> dict:
-    return {"messages": [HumanMessage(task)], "invoice_id": invoice_id, "report": None, "failure": None}
+def initial_state(task: str, subject: str = "") -> dict:
+    return {"messages": [HumanMessage(task)], "subject": subject, "report": None, "failure": None}
 
 
-def build_graph(spec: AgentSpec, model, settings: Settings):
+def build_graph(spec: AgentSpec, model, settings: Settings, checkpointer=None):
     if any(AGENTS[n].spawns for n in spec.spawns):
         raise ValueError("spawned agents must not spawn further agents")
-    tools = [TOOLS[n] for n in spec.tools]
+    available = TOOLS
+    if "approve_contract" in spec.tools:  # the supervisor; imported here to avoid an import cycle
+        from contract_checker.agents.orchestration import make_tools
+        available = {**TOOLS, **make_tools(model, settings)}
+    tools = [available[n] for n in spec.tools]
     if spec.spawns:
         tools.append(make_spawn_tool(spec, model, settings))
-    if spec.reports:
-        tools.append(submit_report)
+    if spec.submits:
+        tools.append(SUBMIT_TOOLS[spec.submits])
     bound = model.bind_tools(tools)
 
     def call_model(state: State):
@@ -123,7 +137,7 @@ def build_graph(spec: AgentSpec, model, settings: Settings):
         with span("model_call", agent=spec.name, input_messages=len(messages),
                   system_prompt=spec.prompt if last < 0 else None,
                   input=[dump(m) for m in messages[last + 1:]]) as out:
-            reply = bound.invoke([SystemMessage(spec.prompt), *messages])
+            reply = MODEL_BREAKER.call(lambda: bound.invoke([SystemMessage(spec.prompt), *messages]))
             metadata = reply.response_metadata
             problem = stop_problem(metadata)
             tally(reply.usage_metadata)
@@ -147,27 +161,63 @@ def build_graph(spec: AgentSpec, model, settings: Settings):
         return result
 
     def remind(state: State):
-        return {"messages": [HumanMessage("Finish by calling submit_report.")]}
+        return {"messages": [HumanMessage(f"Finish by calling {spec.submits}.")]}
 
     def after_model(state: State):
         if state.get("failure"):
             return END
-        if state["messages"][-1].tool_calls:
-            return "tools"
-        if spec.reports:
-            reminded = any(m.type == "human" and m.content == "Finish by calling submit_report."
+        if calls := state["messages"][-1].tool_calls:
+            if any(c["name"] == "approve_contract" for c in calls):
+                return "approval"
+            return "confirm" if sum(c["name"] == "audit_invoice" for c in calls) > MAX_UNASKED_AUDITS else "tools"
+        if spec.submits:
+            reminded = any(m.type == "human" and m.content == f"Finish by calling {spec.submits}."
                            for m in state["messages"])
             return END if reminded else "remind"
         return END
 
+    def approval(state: State):
+        """Stop until a person decides. Only their answer, never the model's, approves a contract."""
+        from contract_checker.onboarding import store
+        calls = state["messages"][-1].tool_calls
+        first = next(c for c in calls if c["name"] == "approve_contract")
+        doc_id, status = first["args"].get("contract_id", ""), "success"
+        try:
+            item = store.get(doc_id)
+            if item["status"] != "waiting_for_review":
+                raise ValueError(f"{doc_id} is {item['status']}, not waiting for review")
+            answer = interrupt({"action": "approve_contract", "contract_id": doc_id, "proposal": item["proposal"]})
+            event("approval.decision", contract_id=doc_id, approved=answer is True)
+            result = json.dumps(store.approve(doc_id)) if answer is True else "The person did not approve it."
+        except ValueError as e:
+            result, status = f"Tool error: {e}", "error"
+        return {"messages": [
+            ToolMessage(result, tool_call_id=c["id"], name=c["name"], status=status) if c is first else
+            ToolMessage("Not run: call approve_contract on its own.", tool_call_id=c["id"], name=c["name"],
+                        status="error") for c in calls]}
+
+    def confirm_batch(state: State):
+        """Ask before a large batch of paid audits."""
+        calls = state["messages"][-1].tool_calls
+        count = sum(c["name"] == "audit_invoice" for c in calls)
+        if interrupt({"prompt": f"\nThis will run {count} audits, each a paid model run. Continue?"}) is True:
+            return Command(goto="tools")
+        return Command(goto="model", update={"messages": [
+            ToolMessage("The person declined this batch.", tool_call_id=c["id"], name=c["name"], status="error")
+            for c in calls]})
+
     graph = StateGraph(State)
-    graph.add_node("model", call_model)
+    graph.add_node("confirm", confirm_batch, destinations=("tools", "model"))
+    graph.add_node("model", call_model,
+                   retry_policy=RetryPolicy(max_attempts=3, initial_interval=2.0, retry_on=is_transient))
+    graph.add_node("approval", approval)
+    graph.add_edge("approval", "model")
     # A failing tool becomes an error message the model can react to, instead of a crash.
     graph.add_node("tools", ToolNode(tools, handle_tool_errors=lambda e: f"Tool error: {e}",
                                  wrap_tool_call=traced_tool))
     graph.add_node("remind", remind)
     graph.add_edge(START, "model")
-    graph.add_conditional_edges("model", after_model, ["tools", "remind", END])
+    graph.add_conditional_edges("model", after_model, ["tools", "approval", "confirm", "remind", END])
     graph.add_conditional_edges("tools", lambda s: END if s.get("report") else "model", ["model", END])
     graph.add_edge("remind", "model")
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)

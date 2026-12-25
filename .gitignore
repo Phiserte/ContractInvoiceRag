@@ -5,3 +5,6 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 traces/
+inbox/
+db/chat_memory.sqlite*
+db/chat_thread

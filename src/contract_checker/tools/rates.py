@@ -38,3 +38,10 @@ def lookup_rates(contract_id: str, codes: list[str], service_month: str) -> dict
     choose (role, volume tier, or a change within the month).
     """
     return {code: lookup_rate(contract_id, code, service_month) for code in dict.fromkeys(codes)}
+
+
+def contract_rates(contract_id: str, service_month: str) -> list[dict]:
+    """Every rate of one contract in force during the month, whatever its code."""
+    codes = [r["item_code"] for r in query("SELECT DISTINCT item_code FROM rates WHERE contract_id=?", (contract_id,))]
+    return [row for code in sorted(codes) for row in lookup_rate(contract_id, code, service_month)
+            if row["item_code"] == code]

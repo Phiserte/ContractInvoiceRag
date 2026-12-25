@@ -46,12 +46,13 @@ def _audit(invoice_id: str, model, settings: Settings, emit) -> dict:
     try:
         get_invoice(invoice_id)  # fail early, before paying for a model call
         graph = build_graph(AGENTS["auditor"], model, settings)
-        final = {}
+        final, depth = {}, None  # depth of this audit's own events; it may run inside another graph
         stream = graph.stream(initial_state(f"Audit invoice {invoice_id}.", invoice_id),
                               {"recursion_limit": settings.max_steps},
                               stream_mode=["messages", "updates", "values"], subgraphs=True)
         for namespace, mode, data in stream:
-            who = "  helper> " if namespace else ""
+            depth = len(namespace) if depth is None else depth
+            who = "  helper> " if len(namespace) > depth else ""
             if mode == "messages":
                 chunk, meta = data
                 if meta.get("langgraph_node") == "model" and chunk.text:
@@ -63,7 +64,7 @@ def _audit(invoice_id: str, model, settings: Settings, emit) -> dict:
                             emit(f"\n{who}-> {call['name']}({json.dumps(call['args'])[:160]})")
                         if m.type == "tool":
                             emit(f"{who}<- {m.name} {'FAILED' if m.status == 'error' else 'ok'}")
-            elif not namespace:
+            elif data.get("subject") == invoice_id:  # helpers have no subject
                 final = data
         if final.get("report"):
             return {"invoice_id": invoice_id, **final["report"]}

@@ -8,7 +8,7 @@ RUN python -m venv /opt/venv
 # Pinned to the versions used in local development. CPU-only torch keeps the image smaller.
 RUN /opt/venv/bin/pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
 RUN /opt/venv/bin/pip install sentence-transformers==6.3.0 transformers==5.27.1 numpy==2.4.6
-RUN /opt/venv/bin/pip install langgraph==1.3.5 langchain-core==1.9.6 langchain-anthropic==1.9.3 anthropic==2.23.0 langchain-google-genai==4.6.1 boto3==1.45.5 python-dotenv "psycopg[binary]>=3.2,<4"
+RUN /opt/venv/bin/pip install langgraph==1.3.5 langchain-core==1.9.6 langchain-anthropic==1.9.3 anthropic==2.23.0 langchain-google-genai==4.6.1 boto3==1.45.5 python-dotenv pyyaml "langgraph-checkpoint-sqlite>=3,<4" "psycopg[binary]>=3.2,<4"
 # Bake the embedding model in, so new tasks start without downloading it.
 RUN /opt/venv/bin/python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('BAAI/bge-small-en-v1.5')"
 

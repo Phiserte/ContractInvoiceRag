@@ -151,6 +151,10 @@ def chunk_amendment(doc_id: str, pages: list[tuple[int, str]], effective_date: s
                 clauses.append((m[1], [line]))
             elif clauses:
                 clauses[-1][1].append(line)
+        if not clauses:  # no numbered clauses: chunk it like a contract
+            for c in chunk_contract(doc_id, [(page_no, text)]):
+                c.is_amendment, c.effective_date = True, effective_date
+                chunks.append(c)
         for number, body in clauses:
             chunks += [Chunk(doc_id, page_no, f"{number} - {title}"[:100], part, True, effective_date)
                        for part in split_clause(body)]

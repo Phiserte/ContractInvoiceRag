@@ -4,6 +4,7 @@ Run:  .venv/bin/python -I tools/build_db.py
 Never reads data/eval/ (ground truth is for evaluation only).
 Invoice fields are parsed from the PDF text, not from filenames.
 """
+import contextlib
 import json
 import re
 import sqlite3
@@ -261,7 +262,20 @@ def main():
         _build()
 
 
+def has_ingested_data() -> bool:
+    """Anything a rebuild from data/raw could not recreate."""
+    if not DB.exists():
+        return False
+    with contextlib.closing(sqlite3.connect(DB)) as con:
+        tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        return any(con.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone()
+                   for t in ("ingested_files", "contract_proposals", "audit_results") if t in tables)
+
+
 def _build():
+    if has_ingested_data() and "--force" not in sys.argv:
+        raise SystemExit("the database holds ingested contracts or results; rebuilding would erase them. "
+                         "Use --force if that is what you want.")
     if DB.exists():
         DB.unlink()
     con = sqlite3.connect(DB)

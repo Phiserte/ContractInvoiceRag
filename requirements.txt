@@ -9,3 +9,5 @@ langchain-anthropic>=1.9,<2
 langchain-ollama>=1.2,<2
 langchain-google-genai>=4,<5
 boto3
+pyyaml
+langgraph-checkpoint-sqlite>=3,<4

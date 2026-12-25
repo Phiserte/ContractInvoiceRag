@@ -20,7 +20,8 @@ STATED_RE = re.compile(r"^(Cards enrolled or active|SecureCode authentication at
 
 def stated_figures(doc_id: str) -> list[str]:
     pages = query("SELECT text FROM pages WHERE doc_id=? ORDER BY page_no", (doc_id,))
-    return [line.strip() for p in pages for line in p["text"].splitlines() if STATED_RE.match(line.strip())]
+    lines = [line.strip() for p in pages for line in p["text"].splitlines() if line.strip()]
+    return [line for line in lines if STATED_RE.match(line)] or lines  # unknown layout: give the whole text
 
 
 def get_invoice(invoice_id: str) -> dict:

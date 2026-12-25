@@ -34,3 +34,15 @@ def query(sql: str, params=(), db_path: Path = DB) -> list[dict]:
     with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as con:
         con.row_factory = sqlite3.Row
         return [dict(r) for r in con.execute(sql, params)]
+
+
+def write(statements: list[tuple[str, tuple]], db_path: Path = DB):
+    """Run several statements in one transaction: all are applied, or none."""
+    if is_postgres():
+        with connect_postgres() as con:  # commits at the end, rolls back on any error
+            for sql, params in statements:
+                con.execute(sql.replace("?", "%s"), params)
+        return
+    with closing(sqlite3.connect(db_path)) as con, con:
+        for sql, params in statements:
+            con.execute(sql, params)

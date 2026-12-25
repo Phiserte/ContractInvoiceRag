@@ -4,10 +4,11 @@ from datetime import date
 
 from langchain_core.tools import tool
 
+from contract_checker.onboarding.agent_tools import read_pages
 from contract_checker.retrieval.search import search
 from contract_checker.tools.calculator import calculate
 from contract_checker.tools.invoices import get_invoice, line_history, same_month_invoices
-from contract_checker.tools.rates import lookup_rates
+from contract_checker.tools.rates import contract_rates, lookup_rates
 
 
 def search_contract(query: str, contract_id: str, service_date: str) -> list[dict]:
@@ -50,11 +51,15 @@ def load_invoice(invoice_id: str) -> dict:
     free allowances, one-time and annual fees, pass-through costs and amendments.
     """
     invoice = get_invoice(invoice_id)
+    rates = lookup_rates(invoice["contract_id"], [l["code"] for l in invoice["lines"]], invoice["service_month"])
+    unmatched = [code for code, rows in rates.items() if not rows]
     return {**invoice,
-            "rates": lookup_rates(invoice["contract_id"], [l["code"] for l in invoice["lines"]],
-                                  invoice["service_month"]),
+            "rates": rates,
+            **({"all_contract_rates": contract_rates(invoice["contract_id"], invoice["service_month"])}
+               if unmatched else {}),
             "clauses": standard_clauses(invoice["contract_id"], invoice["service_month"]),
             "earlier_invoices_for_same_month": same_month_invoices(invoice_id)}
 
 
 TOOLS = {f.__name__: tool(f) for f in (load_invoice, lookup_rates, line_history, calculate, search_contract)}
+TOOLS["read_pages"] = read_pages
