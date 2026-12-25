@@ -1,0 +1,697 @@
+{
+ "note": "Contracts are real (CUAD v1, CC BY 4.0); invoices are SYNTHETIC. Not yet reviewed by a second person. Shortlist of the harder invoices; each has at least two charge rows.",
+ "contracts": {
+  "C01": {
+   "file": "contracts/C01_deepsystems_hosting.pdf",
+   "provider": "deep systems",
+   "customer": "AstroNutrition.com",
+   "currency": "CAD",
+   "assumptions": [
+    "The hosting fee has no currency code in the contract; CAD is assumed, as for the hourly rate."
+   ],
+   "rules": {
+    "H1": {
+     "rule": "Hosting is 175 per month",
+     "page": 1
+    },
+    "H2": {
+     "rule": "10 GB included; 20 per GB beyond 10",
+     "page": 1
+    },
+    "H3": {
+     "rule": "Development work is CAD 55 per hour",
+     "page": 1
+    },
+    "H4": {
+     "rule": "Term is 2005-03-01 to 2006-02-28",
+     "page": 1
+    },
+    "DUP": {
+     "rule": "The same charge for the same period or shipment is not billed twice",
+     "page": null
+    },
+    "MATH": {
+     "rule": "Quantity x rate equals each line amount, and lines add to the total",
+     "page": null
+    }
+   }
+  },
+  "C02": {
+   "file": "contracts/C02_ximage_maintenance.pdf",
+   "provider": "XImage Corporation",
+   "customer": "SAGEM S.A., MORPHO Systemes",
+   "currency": "USD",
+   "assumptions": [
+    "First term: 1993-12-10 to 1994-12-09. Telephone hours accumulate across invoices in date order."
+   ],
+   "rules": {
+    "M1": {
+     "rule": "Annual maintenance charge is 24,502 for the first year",
+     "page": 3
+    },
+    "M2": {
+     "rule": "First 40 telephone hours per one-year term are free, then 100 per hour",
+     "page": 2
+    },
+    "M3": {
+     "rule": "On-site is 125 per hour, minimum 2,000 per intervention",
+     "page": 4
+    },
+    "M4": {
+     "rule": "Travel time is not charged",
+     "page": 4
+    },
+    "M5": {
+     "rule": "Returned equipment: 100 per shipment",
+     "page": 4
+    },
+    "M6": {
+     "rule": "Due date at least 30 days after the invoice",
+     "page": 3
+    },
+    "DUP": {
+     "rule": "The same charge for the same period or shipment is not billed twice",
+     "page": null
+    },
+    "MATH": {
+     "rule": "Quantity x rate equals each line amount, and lines add to the total",
+     "page": null
+    }
+   }
+  },
+  "C03": {
+   "file": "contracts/C03_startengine_services.pdf",
+   "provider": "StartEngine Crowdfunding, Inc.",
+   "customer": "Solutions Vending International, Inc",
+   "currency": "USD",
+   "assumptions": [
+    "Effective date taken from the signature date, 2019-08-19."
+   ],
+   "rules": {
+    "S1": {
+     "rule": "ACH transaction fee is 1",
+     "page": 1
+    },
+    "S2": {
+     "rule": "Wire fee is 15",
+     "page": 1
+    },
+    "S3": {
+     "rule": "AML is 2 (UK 5) per user, on the first transaction only",
+     "page": 1
+    },
+    "S4": {
+     "rule": "Reversal fee is 7",
+     "page": 2
+    },
+    "DUP": {
+     "rule": "The same charge for the same period or shipment is not billed twice",
+     "page": null
+    },
+    "MATH": {
+     "rule": "Quantity x rate equals each line amount, and lines add to the total",
+     "page": null
+    }
+   }
+  },
+  "C04": {
+   "file": "contracts/C04_vip_bnl_outsourcing.pdf",
+   "provider": "Virtual Item Processing Systems, Inc.",
+   "customer": "Brokers National Life Assurance Company",
+   "currency": "USD",
+   "assumptions": [
+    "Effective 2006-05-01. The 5,000 minimum is applied to the per-policy processing fee."
+   ],
+   "rules": {
+    "B1": {
+     "rule": "Processing is 0.305 per policy per month",
+     "page": 17
+    },
+    "B2": {
+     "rule": "Minimum monthly fee is 5,000",
+     "page": 4
+    },
+    "B3": {
+     "rule": "Line 200, visual station 25, printers 25 or 150 per month",
+     "page": 5
+    },
+    "B4": {
+     "rule": "Hourly: senior analyst 100, junior 85, education on-site 90",
+     "page": 16
+    },
+    "B5": {
+     "rule": "Bank draft processing is 0.06 per draft",
+     "page": 16
+    },
+    "B6": {
+     "rule": "Due date at least 10 days after the invoice",
+     "page": 5
+    },
+    "DUP": {
+     "rule": "The same charge for the same period or shipment is not billed twice",
+     "page": null
+    },
+    "MATH": {
+     "rule": "Quantity x rate equals each line amount, and lines add to the total",
+     "page": null
+    }
+   }
+  },
+  "C05": {
+   "file": "contracts/C05_bnymellon_transfer_agent.pdf",
+   "provider": "BNY Mellon Shareowner Services",
+   "customer": "Blackstone / GSO Long-Short Credit Income Fund",
+   "currency": "USD",
+   "assumptions": [
+    "Dated 2011-01-26."
+   ],
+   "rules": {
+    "T1": {
+     "rule": "Administration is 18,000 a year, billed monthly (1,500)",
+     "page": 14
+    },
+    "T2": {
+     "rule": "Conversion fee of 2,500 is one-time",
+     "page": 14
+    },
+    "T3": {
+     "rule": "Stated unit fees and 500 minimums apply",
+     "page": 15
+    },
+    "T4": {
+     "rule": "Due date at least 30 days after the invoice",
+     "page": 8
+    },
+    "DUP": {
+     "rule": "The same charge for the same period or shipment is not billed twice",
+     "page": null
+    },
+    "MATH": {
+     "rule": "Quantity x rate equals each line amount, and lines add to the total",
+     "page": null
+    }
+   }
+  },
+  "C06": {
+   "file": "contracts/C06_marathon_pipeline.pdf",
+   "provider": "Marathon Pipe Line LLC",
+   "customer": "Marathon Petroleum Company LP",
+   "currency": "USD",
+   "assumptions": [
+    "Assumption: the request-form rates apply for 2017-07 to 2018-03; annual FERC indexing is ignored."
+   ],
+   "rules": {
+    "P1": {
+     "rule": "Cadiz/Scio to MPC Canton is 2.26 per barrel",
+     "page": 21
+    },
+    "P2": {
+     "rule": "Cadiz/Scio to Hammond is 6.96 per barrel",
+     "page": 22
+    },
+    "P4": {
+     "rule": "Due date at least 15 days after the invoice",
+     "page": 5
+    },
+    "DUP": {
+     "rule": "The same charge for the same period or shipment is not billed twice",
+     "page": null
+    },
+    "MATH": {
+     "rule": "Quantity x rate equals each line amount, and lines add to the total",
+     "page": null
+    }
+   }
+  },
+  "C07": {
+   "file": "contracts/C07_enterprise_trucking.pdf",
+   "provider": "Enterprise Transportation Company",
+   "customer": "Enterprise Products Operating L.P.",
+   "currency": "USD",
+   "assumptions": [
+    "Accessorial charges only; line-haul rate appendices are not in the contract. Payable on receipt.",
+    "Contract dated 1998-06-01."
+   ],
+   "rules": {
+    "E1": {
+     "rule": "Loading detention: 2 hours free, then 12.50 per half hour",
+     "page": 13
+    },
+    "E2": {
+     "rule": "Unloading detention: 3 hours free, then 50 per hour",
+     "page": 13
+    },
+    "E3": {
+     "rule": "Deadhead 1.25 per mile, minimum 100 per vehicle",
+     "page": 13
+    },
+    "E4": {
+     "rule": "Spotting 35 per hour, minimum 140 per tractor",
+     "page": 13
+    },
+    "E5": {
+     "rule": "Two-driver expedited service is 120",
+     "page": 13
+    },
+    "E6": {
+     "rule": "Weekday layover 160 single driver, 240 team",
+     "page": 14
+    },
+    "E7": {
+     "rule": "Stainless steel pump is 50",
+     "page": 14
+    },
+    "DUP": {
+     "rule": "The same charge for the same period or shipment is not billed twice",
+     "page": null
+    },
+    "MATH": {
+     "rule": "Quantity x rate equals each line amount, and lines add to the total",
+     "page": null
+    }
+   }
+  },
+  "C08": {
+   "file": "contracts/C08_redwater_notes.pdf",
+   "provider": "Redwater LLC",
+   "customer": "Twin Cities Power Holdings, LLC",
+   "currency": "USD",
+   "assumptions": [
+    "The agreement date is blank ('2012'); invoices start 2012-06."
+   ],
+   "rules": {
+    "R1": {
+     "rule": "Service fee 7.50 per note (maximum outstanding in the month)",
+     "page": 9
+    },
+    "R2": {
+     "rule": "Minimum monthly service fee 2,500",
+     "page": 9
+    },
+    "R3": {
+     "rule": "Investment kit fulfilment 2.00 each",
+     "page": 9
+    },
+    "R4": {
+     "rule": "Postcards 1.00 per address, maximum 10,000 per project",
+     "page": 9
+    },
+    "DUP": {
+     "rule": "The same charge for the same period or shipment is not billed twice",
+     "page": null
+    },
+    "MATH": {
+     "rule": "Quantity x rate equals each line amount, and lines add to the total",
+     "page": null
+    }
+   }
+  },
+  "C09": {
+   "file": "contracts/C09_sfg_fx_platform.pdf",
+   "provider": "SFG Financial Corp (E-Path FX)",
+   "customer": "551 FX IB Associates, LLC",
+   "currency": "USD",
+   "assumptions": [
+    "Agreement dated 2009-04-27; acceptance date is not stated, so invoices start 2009-06.",
+    "The rate table itself is on page 8. Quantities are volume in US$ millions."
+   ],
+   "rules": {
+    "F1": {
+     "rule": "Per US$1M: 7.50 to 10bn, 7.00 to 20bn, 6.00 to 30bn, 5.50 to 50bn, then 5.00; the band reached applies to all volume",
+     "page": 9
+    },
+    "F2": {
+     "rule": "Technical support is 2,500 per month",
+     "page": 11
+    },
+    "F3": {
+     "rule": "Due no earlier than the 20th of the following month",
+     "page": 9
+    },
+    "DUP": {
+     "rule": "The same charge for the same period or shipment is not billed twice",
+     "page": null
+    },
+    "MATH": {
+     "rule": "Quantity x rate equals each line amount, and lines add to the total",
+     "page": null
+    }
+   }
+  },
+  "C10": {
+   "file": "contracts/C10_votocast_hosting.pdf",
+   "provider": "VOTOCAST, Inc.",
+   "customer": "Vitalibis Inc",
+   "currency": "USD",
+   "assumptions": [
+    "Effective 2018-03-14."
+   ],
+   "rules": {
+    "V1": {
+     "rule": "Monthly fee by video views: to 9,999 free; 10,000-24,999 1,000; 25,000-49,999 1,500; over 50,000 2,000",
+     "page": 9
+    },
+    "V2": {
+     "rule": "Billed after each month",
+     "page": 9
+    },
+    "V3": {
+     "rule": "Implementation fees are zero",
+     "page": 9
+    },
+    "DUP": {
+     "rule": "The same charge for the same period or shipment is not billed twice",
+     "page": null
+    },
+    "MATH": {
+     "rule": "Quantity x rate equals each line amount, and lines add to the total",
+     "page": null
+    }
+   }
+  }
+ },
+ "invoices": [
+  {
+   "invoice_id": "C01_INV02",
+   "file": "invoices/C01_INV02.pdf",
+   "contract": "C01",
+   "invoice_number": "C01-1014",
+   "invoice_date": "2005-05-01",
+   "due_date": "2005-05-31",
+   "service_period": "2005-04",
+   "printed_total_cents": 45500,
+   "expected_total_cents": 45500,
+   "difference_cents": 0,
+   "overall": "pass",
+   "failed_rules": [],
+   "notes": ""
+  },
+  {
+   "invoice_id": "C01_INV05",
+   "file": "invoices/C01_INV05.pdf",
+   "contract": "C01",
+   "invoice_number": "C01-1035",
+   "invoice_date": "2005-08-01",
+   "due_date": "2005-08-31",
+   "service_period": "2005-07",
+   "printed_total_cents": 45500,
+   "expected_total_cents": 25500,
+   "difference_cents": 20000,
+   "overall": "fail",
+   "failed_rules": [
+    "H2"
+   ],
+   "notes": ""
+  },
+  {
+   "invoice_id": "C02_INV04",
+   "file": "invoices/C02_INV04.pdf",
+   "contract": "C02",
+   "invoice_number": "C02-1028",
+   "invoice_date": "1994-05-03",
+   "due_date": "1994-06-02",
+   "service_period": "1994-04",
+   "printed_total_cents": 200000,
+   "expected_total_cents": 200000,
+   "difference_cents": 0,
+   "overall": "pass",
+   "failed_rules": [],
+   "notes": ""
+  },
+  {
+   "invoice_id": "C02_INV05",
+   "file": "invoices/C02_INV05.pdf",
+   "contract": "C02",
+   "invoice_number": "C02-1035",
+   "invoice_date": "1994-06-03",
+   "due_date": "1994-07-03",
+   "service_period": "1994-05",
+   "printed_total_cents": 425000,
+   "expected_total_cents": 250000,
+   "difference_cents": 175000,
+   "overall": "fail",
+   "failed_rules": [
+    "M4"
+   ],
+   "notes": ""
+  },
+  {
+   "invoice_id": "C03_INV02",
+   "file": "invoices/C03_INV02.pdf",
+   "contract": "C03",
+   "invoice_number": "C03-1014",
+   "invoice_date": "2019-11-03",
+   "due_date": "2019-12-03",
+   "service_period": "2019-10",
+   "printed_total_cents": 101700,
+   "expected_total_cents": 101700,
+   "difference_cents": 0,
+   "overall": "pass",
+   "failed_rules": [],
+   "notes": ""
+  },
+  {
+   "invoice_id": "C03_INV06",
+   "file": "invoices/C03_INV06.pdf",
+   "contract": "C03",
+   "invoice_number": "C03-1042",
+   "invoice_date": "2020-03-03",
+   "due_date": "2020-04-02",
+   "service_period": "2020-02",
+   "printed_total_cents": 56000,
+   "expected_total_cents": 39400,
+   "difference_cents": 16600,
+   "overall": "fail",
+   "failed_rules": [
+    "S3"
+   ],
+   "notes": ""
+  },
+  {
+   "invoice_id": "C03_INV08",
+   "file": "invoices/C03_INV08.pdf",
+   "contract": "C03",
+   "invoice_number": "C03-1056",
+   "invoice_date": "2020-01-15",
+   "due_date": "2020-02-14",
+   "service_period": "2019-10",
+   "printed_total_cents": 101700,
+   "expected_total_cents": 0,
+   "difference_cents": 101700,
+   "overall": "fail",
+   "failed_rules": [
+    "DUP"
+   ],
+   "notes": "Repeats INV02."
+  },
+  {
+   "invoice_id": "C04_INV02",
+   "file": "invoices/C04_INV02.pdf",
+   "contract": "C04",
+   "invoice_number": "C04-1014",
+   "invoice_date": "2006-08-02",
+   "due_date": "2006-08-17",
+   "service_period": "2006-07",
+   "printed_total_cents": 585000,
+   "expected_total_cents": 585000,
+   "difference_cents": 0,
+   "overall": "pass",
+   "failed_rules": [],
+   "notes": ""
+  },
+  {
+   "invoice_id": "C04_INV06",
+   "file": "invoices/C04_INV06.pdf",
+   "contract": "C04",
+   "invoice_number": "C04-1042",
+   "invoice_date": "2006-12-02",
+   "due_date": "2006-12-17",
+   "service_period": "2006-11",
+   "printed_total_cents": 784900,
+   "expected_total_cents": 766900,
+   "difference_cents": 18000,
+   "overall": "fail",
+   "failed_rules": [
+    "B4"
+   ],
+   "notes": ""
+  },
+  {
+   "invoice_id": "C05_INV01",
+   "file": "invoices/C05_INV01.pdf",
+   "contract": "C05",
+   "invoice_number": "C05-1007",
+   "invoice_date": "2011-03-03",
+   "due_date": "2011-04-02",
+   "service_period": "2011-02",
+   "printed_total_cents": 400000,
+   "expected_total_cents": 400000,
+   "difference_cents": 0,
+   "overall": "pass",
+   "failed_rules": [],
+   "notes": ""
+  },
+  {
+   "invoice_id": "C05_INV04",
+   "file": "invoices/C05_INV04.pdf",
+   "contract": "C05",
+   "invoice_number": "C05-1028",
+   "invoice_date": "2011-06-03",
+   "due_date": "2011-07-03",
+   "service_period": "2011-05",
+   "printed_total_cents": 400000,
+   "expected_total_cents": 150000,
+   "difference_cents": 250000,
+   "overall": "fail",
+   "failed_rules": [
+    "T2"
+   ],
+   "notes": "Conversion already billed on INV01."
+  },
+  {
+   "invoice_id": "C06_INV01",
+   "file": "invoices/C06_INV01.pdf",
+   "contract": "C06",
+   "invoice_number": "C06-1007",
+   "invoice_date": "2017-08-04",
+   "due_date": "2017-08-19",
+   "service_period": "2017-07",
+   "printed_total_cents": 355880000,
+   "expected_total_cents": 355880000,
+   "difference_cents": 0,
+   "overall": "pass",
+   "failed_rules": [],
+   "notes": ""
+  },
+  {
+   "invoice_id": "C06_INV07",
+   "file": "invoices/C06_INV07.pdf",
+   "contract": "C06",
+   "invoice_number": "C06-1049",
+   "invoice_date": "2018-02-04",
+   "due_date": "2018-02-11",
+   "service_period": "2018-01",
+   "printed_total_cents": 350068000,
+   "expected_total_cents": 350068000,
+   "difference_cents": 0,
+   "overall": "fail",
+   "failed_rules": [
+    "P4"
+   ],
+   "notes": ""
+  },
+  {
+   "invoice_id": "C07_INV01",
+   "file": "invoices/C07_INV01.pdf",
+   "contract": "C07",
+   "invoice_number": "C07-1007",
+   "invoice_date": "1998-06-12",
+   "due_date": "1998-06-12",
+   "service_period": "shipment SH-4101, 1998-06-09",
+   "printed_total_cents": 32500,
+   "expected_total_cents": 32500,
+   "difference_cents": 0,
+   "overall": "pass",
+   "failed_rules": [],
+   "notes": ""
+  },
+  {
+   "invoice_id": "C07_INV09",
+   "file": "invoices/C07_INV09.pdf",
+   "contract": "C07",
+   "invoice_number": "C07-1063",
+   "invoice_date": "1998-06-12",
+   "due_date": "1998-06-12",
+   "service_period": "shipment SH-4101, 1998-06-09",
+   "printed_total_cents": 32500,
+   "expected_total_cents": 0,
+   "difference_cents": 32500,
+   "overall": "fail",
+   "failed_rules": [
+    "DUP"
+   ],
+   "notes": "Repeats INV01."
+  },
+  {
+   "invoice_id": "C08_INV01",
+   "file": "invoices/C08_INV01.pdf",
+   "contract": "C08",
+   "invoice_number": "C08-1007",
+   "invoice_date": "2012-07-03",
+   "due_date": "2012-08-02",
+   "service_period": "2012-06",
+   "printed_total_cents": 345000,
+   "expected_total_cents": 345000,
+   "difference_cents": 0,
+   "overall": "pass",
+   "failed_rules": [],
+   "notes": ""
+  },
+  {
+   "invoice_id": "C08_INV06",
+   "file": "invoices/C08_INV06.pdf",
+   "contract": "C08",
+   "invoice_number": "C08-1042",
+   "invoice_date": "2012-12-03",
+   "due_date": "2013-01-02",
+   "service_period": "2012-11",
+   "printed_total_cents": 452500,
+   "expected_total_cents": 441500,
+   "difference_cents": 11000,
+   "overall": "fail",
+   "failed_rules": [
+    "R3"
+   ],
+   "notes": ""
+  },
+  {
+   "invoice_id": "C09_INV01",
+   "file": "invoices/C09_INV01.pdf",
+   "contract": "C09",
+   "invoice_number": "C09-1007",
+   "invoice_date": "2009-07-02",
+   "due_date": "2009-07-20",
+   "service_period": "2009-06",
+   "printed_total_cents": 4900000,
+   "expected_total_cents": 4900000,
+   "difference_cents": 0,
+   "overall": "pass",
+   "failed_rules": [],
+   "notes": ""
+  },
+  {
+   "invoice_id": "C09_INV05",
+   "file": "invoices/C09_INV05.pdf",
+   "contract": "C09",
+   "invoice_number": "C09-1035",
+   "invoice_date": "2009-11-02",
+   "due_date": "2009-11-20",
+   "service_period": "2009-10",
+   "printed_total_cents": 7125000,
+   "expected_total_cents": 7075000,
+   "difference_cents": 50000,
+   "overall": "fail",
+   "failed_rules": [
+    "F2"
+   ],
+   "notes": ""
+  },
+  {
+   "invoice_id": "C10_INV05",
+   "file": "invoices/C10_INV05.pdf",
+   "contract": "C10",
+   "invoice_number": "C10-1035",
+   "invoice_date": "2018-09-03",
+   "due_date": "2018-10-03",
+   "service_period": "2018-08",
+   "printed_total_cents": 400000,
+   "expected_total_cents": 150000,
+   "difference_cents": 250000,
+   "overall": "fail",
+   "failed_rules": [
+    "V3"
+   ],
+   "notes": ""
+  }
+ ]
+}

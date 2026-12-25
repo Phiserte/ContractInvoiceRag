@@ -14,6 +14,8 @@ from pathlib import Path
 
 from pypdf import PdfReader
 
+from contract_checker.observability import event, span
+
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"
 REF = ROOT / "data" / "reference"
@@ -255,6 +257,11 @@ def build_rates(rt, pg, amend_pages):
 
 # ---------------------------------------------------------------- main
 def main():
+    with span("build_database"):
+        _build()
+
+
+def _build():
     if DB.exists():
         DB.unlink()
     con = sqlite3.connect(DB)
@@ -263,7 +270,9 @@ def main():
     no_text = []
 
     def add_doc(doc_id, kind, path, a, b, eff, synth):
-        pages = read_pages(path)
+        with span("parse_document", doc_id=doc_id, kind=kind, file=path.name) as out:
+            pages = read_pages(path)
+            out.update(pages=len(pages), pages_without_text=sum(not t.strip() for t in pages))
         pg[doc_id] = pages
         con.execute("INSERT INTO documents VALUES(?,?,?,?,?,?,?,?)",
                     (doc_id, kind, path.name, a, b, eff, len(pages), synth))
@@ -305,7 +314,9 @@ def main():
     failed = []
     n_ok = 0
     for path in sorted((RAW / "invoices").glob("*.pdf")):
-        pages = read_pages(path)
+        with span("parse_document", kind="invoice", file=path.name) as out:
+            pages = read_pages(path)
+            out["pages"] = len(pages)
         try:
             inv = parse_invoice(pages)
             need = ["number", "invoice_date", "due_date", "service_month", "seller", "buyer", "subtotal", "total"]
@@ -325,6 +336,7 @@ def main():
             n_ok += 1
         except Exception as e:  # report, don't abort
             failed.append((path.name, repr(e)))
+            event("parse_failed", file=path.name, error=repr(e))
     log(f"[invoices] parsed {n_ok}/50 ok; failed: {len(failed)}")
     for f, e in failed:
         log(f"  FAILED {f}: {e}")

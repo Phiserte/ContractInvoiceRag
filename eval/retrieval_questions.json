@@ -1,0 +1,22 @@
+[
+ {"id": 1, "contract_id": "R", "service_date": "2020-06-15", "question": "What is charged each month for running the Autosys scheduler?", "expected": [["R", 24]]},
+ {"id": 2, "contract_id": "R", "service_date": "2020-06-15", "question": "What does an hour of a senior engineer's time cost?", "expected": [["R", 29], ["R", 30]]},
+ {"id": 3, "contract_id": "R", "service_date": "2020-06-15", "question": "Is some amount of internal staff time provided at no charge?", "expected": [["R", 29]]},
+ {"id": 4, "contract_id": "R", "service_date": "2020-06-15", "question": "How soon after a month closes must the supplier send its bill?", "expected": [["R", 10]]},
+ {"id": 5, "contract_id": "R", "service_date": "2020-06-15", "question": "By when does the recipient have to pay a bill it has received?", "expected": [["R", 10]]},
+ {"id": 6, "contract_id": "R", "service_date": "2020-06-15", "question": "What interest is charged on overdue amounts?", "expected": [["R", 10], ["R", 1]]},
+ {"id": 7, "contract_id": "R", "service_date": "2020-06-15", "question": "From when and until when does each service continue?", "expected": [["R", 11]]},
+ {"id": 8, "contract_id": "R", "service_date": "2020-06-15", "question": "What must a party do if it disagrees with a charge on a bill?", "expected": [["R", 11]]},
+ {"id": 9, "contract_id": "R", "service_date": "2020-06-15", "question": "Is there a ceiling on how much a party can be made to pay in damages?", "expected": [["R", 17]]},
+ {"id": 10, "contract_id": "R", "service_date": "2020-06-15", "question": "What is the monthly price of payroll systems support?", "expected": [["R", 34]]},
+ {"id": 11, "contract_id": "R", "service_date": "2021-03-15", "question": "What is the current monthly price for the Autosys scheduler?", "expected": [["R_A1", 1]]},
+ {"id": 12, "contract_id": "R", "service_date": "2021-08-15", "question": "Should we still be billed for the EDI infrastructure service?", "expected": [["R_A2", 1]]},
+ {"id": 13, "contract_id": "O", "service_date": "2008-03-15", "question": "What does it cost per month to host the SecureCode web site?", "expected": [["O", 47]]},
+ {"id": 14, "contract_id": "O", "service_date": "2008-03-15", "question": "What is the monthly price for each enrolled card?", "expected": [["O", 47]]},
+ {"id": 15, "contract_id": "O", "service_date": "2008-12-15", "question": "What is the monthly price for each enrolled card?", "expected": [["O_A1", 1]]},
+ {"id": 16, "contract_id": "O", "service_date": "2009-06-15", "question": "Are any authentication attempts free of charge?", "expected": [["O_A2", 1]]},
+ {"id": 17, "contract_id": "O", "service_date": "2008-03-15", "question": "How many days does the customer have to settle an invoice?", "expected": [["O", 6]]},
+ {"id": 18, "contract_id": "O", "service_date": "2008-03-15", "question": "Which state's law controls this contract?", "expected": [["O", 16]]},
+ {"id": 19, "contract_id": "O", "service_date": "2008-03-15", "question": "How will operations carry on after a catastrophe?", "expected": [["O", 14]]},
+ {"id": 20, "contract_id": "O", "service_date": "2008-03-15", "question": "How far ahead of expiry must the vendor send notice about renewal?", "expected": [["O", 2]]}
+]

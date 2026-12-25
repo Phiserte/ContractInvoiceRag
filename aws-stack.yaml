@@ -1,0 +1,451 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Contract checker on ECS Fargate - storage, queue, search task and autoscaling workers.
+
+# 1. Create the stack (WorkerCommand empty, so nothing runs and no worker is created):
+#   aws cloudformation deploy --stack-name contract-checker --template-file aws-stack.yaml \
+#     --capabilities CAPABILITY_IAM --parameter-overrides VpcId=vpc-xxx SubnetIds=subnet-a,subnet-b
+# 2. Push an image. Tags cannot be overwritten, so use a new one for each release:
+#   REPO=<RepositoryUri output>
+#   aws ecr get-login-password | docker login -u AWS --password-stdin ${REPO%/*}
+#   docker build --platform linux/amd64 -t $REPO:v1 . && docker push $REPO:v1
+# 3. Smoke test (deploy again with ImageTag=v1 first):
+#   aws ecs run-task --cluster <ClusterName> --task-definition <TaskDefinitionArn> --launch-type FARGATE \
+#     --network-configuration "awsvpcConfiguration={subnets=[subnet-a],securityGroups=[<SecurityGroupId>],assignPublicIp=ENABLED}"
+#    Load the data once (and after each rebuild) with the same run-task command plus:
+#      --overrides '{"containerOverrides":[{"name":"app","command":["-m","contract_checker.migrate_to_postgres"]}]}'
+# 4. Store the Gemini key, then deploy the worker:
+#      aws secretsmanager create-secret --name contract-checker/gemini --secret-string "$GOOGLE_API_KEY"
+#    add --parameter-overrides ImageTag=v1 GeminiModel=<model> ModelSecretArn=<arn> WorkerCommand=-m,contract_checker.worker
+# 5. Test from your machine: python -m contract_checker.ui  (set the stack outputs in .env).
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+  AssignPublicIp:
+    Type: String
+    Default: ENABLED
+    AllowedValues: [ENABLED, DISABLED]
+    Description: Use DISABLED only for private subnets that have a NAT gateway or VPC endpoints.
+  ImageTag:
+    Type: String
+    Default: v1
+  Cpu:
+    Type: String
+    Default: "1024"
+  Memory:
+    Type: String
+    Default: "4096"
+  WorkerCommand:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: Arguments to python for the queue worker. Empty means no worker service.
+  MaxWorkers:
+    Type: Number
+    Default: 5
+    MinValue: 1
+  DatabaseInstanceClass:
+    Type: String
+    Default: db.t4g.micro
+  DatabaseMultiAZ:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: A standby copy in a second zone. Recommended for production, roughly doubles database cost.
+  BackupRetentionDays:
+    Type: Number
+    Default: 1
+    Description: Database backup retention. Free plan accounts reject 7; raise it on a paid plan.
+  ModelSecretArn:
+    Type: String
+    Default: ""
+    Description: Secrets Manager ARN holding the Gemini API key as plain text.
+  GeminiModel:
+    Type: String
+    Default: ""
+    Description: Gemini model id. Required for audits.
+  WorkerConcurrency:
+    Type: Number
+    Default: 4
+    MinValue: 1
+    Description: Audits run at once by each worker task.
+
+Conditions:
+  HasWorker: !Not [!Equals [!Join ["", !Ref WorkerCommand], ""]]
+  HasSecret: !Not [!Equals [!Ref ModelSecretArn, ""]]
+
+Resources:
+  Repository:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      LifecyclePolicy:
+        LifecyclePolicyText: >-
+          {"rules":[{"rulePriority":1,"description":"keep 20 images",
+          "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":20},
+          "action":{"type":"expire"}}]}
+
+  Documents:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  DocumentsPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Documents
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt Documents.Arn, !Sub "${Documents.Arn}/*"]
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  DeadLetters:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  Jobs:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 900
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt DeadLetters.Arn
+        maxReceiveCount: 3
+
+  FailedJobsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: A job failed three times. Add an SNS action to be notified.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{Name: QueueName, Value: !GetAtt DeadLetters.QueueName}]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterSettings:
+        - Name: containerInsights
+          Value: enabled
+
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 30
+
+  # Saved queries: CloudWatch console > Logs Insights > Queries.
+  TraceOneInvoice:
+    Type: AWS::Logs::QueryDefinition
+    Properties:
+      Name: !Sub ${AWS::StackName}/trace-one-invoice
+      LogGroupNames: [!Ref Logs]
+      QueryString: |
+        fields time, event, agent, tool, status, duration_ms, args, result, doc_id, page, error
+        | filter invoice_id = "MV-200801-A"
+        | sort time asc
+        | limit 1000
+
+  ToolsSummary:
+    Type: AWS::Logs::QueryDefinition
+    Properties:
+      Name: !Sub ${AWS::StackName}/tool-speed-and-errors
+      LogGroupNames: [!Ref Logs]
+      QueryString: |
+        filter event = "tool.end"
+        | stats count(*) as calls, sum(status = "error") as errors, avg(duration_ms) as avg_ms by tool
+
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Contract checker tasks - outbound HTTPS only
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Postgres - reachable only from contract checker tasks
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !GetAtt SecurityGroup.GroupId
+
+  TasksToDatabase:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !GetAtt SecurityGroup.GroupId
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      DestinationSecurityGroupId: !GetAtt DatabaseSecurityGroup.GroupId
+
+  DatabaseSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Contract checker database (needs two availability zones)
+      SubnetIds: !Ref SubnetIds
+
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      Engine: postgres
+      EngineVersion: "17"
+      DBInstanceClass: !Ref DatabaseInstanceClass
+      AllocatedStorage: "20"
+      MaxAllocatedStorage: 100
+      StorageType: gp3
+      StorageEncrypted: true
+      DBName: contracts
+      MasterUsername: contracts_admin
+      ManageMasterUserPassword: true
+      MultiAZ: !Ref DatabaseMultiAZ
+      PubliclyAccessible: false
+      BackupRetentionPeriod: !Ref BackupRetentionDays
+      DeletionProtection: true
+      DBSubnetGroupName: !Ref DatabaseSubnets
+      VPCSecurityGroups: [!GetAtt DatabaseSecurityGroup.GroupId]
+
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+      Policies:
+        - PolicyName: read-secrets
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !GetAtt Database.MasterUserSecret.SecretArn
+              - !If
+                - HasSecret
+                - Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource: !Ref ModelSecretArn
+                - !Ref AWS::NoValue
+
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: app-access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub "${Documents.Arn}/*"
+              - Effect: Allow
+                Action: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:ChangeMessageVisibility, sqs:GetQueueAttributes]
+                Resource: !GetAtt Jobs.Arn
+
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: !Ref Cpu
+      Memory: !Ref Memory
+      RuntimePlatform:
+        CpuArchitecture: X86_64
+        OperatingSystemFamily: LINUX
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: app
+          Image: !Sub ${Repository.RepositoryUri}:${ImageTag}
+          Essential: true
+          Command: !If [HasWorker, !Ref WorkerCommand, !Ref AWS::NoValue]
+          StopTimeout: 120
+          Environment:
+            - {Name: MODEL_PROVIDER, Value: gemini}
+            - {Name: GEMINI_MODEL, Value: !Ref GeminiModel}
+            - {Name: WORKER_CONCURRENCY, Value: !Ref WorkerConcurrency}
+            - {Name: JOBS_QUEUE_URL, Value: !Ref Jobs}
+            - {Name: DOCUMENTS_BUCKET, Value: !Ref Documents}
+            - {Name: DB_BACKEND, Value: postgres}
+            - {Name: PGHOST, Value: !GetAtt Database.Endpoint.Address}
+            - {Name: PGPORT, Value: !GetAtt Database.Endpoint.Port}
+            - {Name: PGDATABASE, Value: contracts}
+            - {Name: PGSSLMODE, Value: require}
+          Secrets:
+            - {Name: PGUSER, ValueFrom: !Sub "${Database.MasterUserSecret.SecretArn}:username::"}
+            - {Name: PGPASSWORD, ValueFrom: !Sub "${Database.MasterUserSecret.SecretArn}:password::"}
+            - !If
+              - HasSecret
+              - {Name: GOOGLE_API_KEY, ValueFrom: !Ref ModelSecretArn}
+              - !Ref AWS::NoValue
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref Logs
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: app
+
+  WorkerService:
+    Type: AWS::ECS::Service
+    Condition: HasWorker
+    Properties:
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref TaskDefinition
+      LaunchType: FARGATE
+      DesiredCount: 0
+      DeploymentConfiguration:
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          Subnets: !Ref SubnetIds
+          SecurityGroups: [!GetAtt SecurityGroup.GroupId]
+          AssignPublicIp: !Ref AssignPublicIp
+
+  ScalableTarget:
+    Type: AWS::ApplicationAutoScaling::ScalableTarget
+    Condition: HasWorker
+    Properties:
+      ServiceNamespace: ecs
+      ScalableDimension: ecs:service:DesiredCount
+      ResourceId: !Sub service/${Cluster}/${WorkerService.Name}
+      MinCapacity: 0
+      MaxCapacity: !Ref MaxWorkers
+
+  ScaleOut:
+    Type: AWS::ApplicationAutoScaling::ScalingPolicy
+    Condition: HasWorker
+    Properties:
+      PolicyName: scale-out
+      PolicyType: StepScaling
+      ScalingTargetId: !Ref ScalableTarget
+      StepScalingPolicyConfiguration:
+        AdjustmentType: ChangeInCapacity
+        Cooldown: 120
+        StepAdjustments:
+          - {MetricIntervalLowerBound: 0, MetricIntervalUpperBound: 100, ScalingAdjustment: 1}
+          - {MetricIntervalLowerBound: 100, ScalingAdjustment: 4}
+
+  ScaleIn:
+    Type: AWS::ApplicationAutoScaling::ScalingPolicy
+    Condition: HasWorker
+    Properties:
+      PolicyName: scale-in
+      PolicyType: StepScaling
+      ScalingTargetId: !Ref ScalableTarget
+      StepScalingPolicyConfiguration:
+        AdjustmentType: ExactCapacity
+        StepAdjustments:
+          - {MetricIntervalUpperBound: 0, ScalingAdjustment: 0}
+
+  JobsWaitingAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasWorker
+    Properties:
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{Name: QueueName, Value: !GetAtt Jobs.QueueName}]
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      AlarmActions: [!Ref ScaleOut]
+
+  QueueIdleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasWorker
+    Properties:
+      # Waiting plus in-progress, so workers are not stopped in the middle of a job.
+      Metrics:
+        - Id: total
+          Expression: waiting + running
+        - Id: waiting
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/SQS
+              MetricName: ApproximateNumberOfMessagesVisible
+              Dimensions: [{Name: QueueName, Value: !GetAtt Jobs.QueueName}]
+            Period: 60
+            Stat: Maximum
+        - Id: running
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/SQS
+              MetricName: ApproximateNumberOfMessagesNotVisible
+              Dimensions: [{Name: QueueName, Value: !GetAtt Jobs.QueueName}]
+            Period: 60
+            Stat: Maximum
+      EvaluationPeriods: 10
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      AlarmActions: [!Ref ScaleIn]
+
+Outputs:
+  RepositoryUri:
+    Value: !GetAtt Repository.RepositoryUri
+  ClusterName:
+    Value: !Ref Cluster
+  TaskDefinitionArn:
+    Value: !Ref TaskDefinition
+  SecurityGroupId:
+    Value: !GetAtt SecurityGroup.GroupId
+  DocumentsBucket:
+    Value: !Ref Documents
+  JobsQueueUrl:
+    Value: !Ref Jobs
+  LogGroup:
+    Value: !Ref Logs
