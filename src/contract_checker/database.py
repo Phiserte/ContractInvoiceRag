@@ -9,7 +9,8 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-DB = Path(__file__).resolve().parents[2] / "db" / "app.sqlite"
+# SQLITE_PATH points at another file, such as the evaluation database. It is read once, at import.
+DB = Path(os.getenv("SQLITE_PATH") or Path(__file__).resolve().parents[2] / "db" / "app.sqlite")
 
 
 def is_postgres() -> bool:
