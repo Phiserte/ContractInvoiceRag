@@ -16,6 +16,7 @@ Description: Contract checker on ECS Fargate - storage, queue, search task and a
 # 4. Store the Gemini key, then deploy the worker:
 #      aws secretsmanager create-secret --name contract-checker/gemini --secret-string "$GOOGLE_API_KEY"
 #    add --parameter-overrides ImageTag=v1 GeminiModel=<model> ModelSecretArn=<arn> WorkerCommand=-m,contract_checker.worker
+# Command line in AWS: scripts/cloud.sh [pdf or folder ...]
 # 5. Test from your machine: python -m contract_checker.ui  (set the stack outputs in .env).
 
 Parameters:
@@ -291,6 +292,20 @@ Resources:
               - Effect: Allow
                 Action: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:ChangeMessageVisibility, sqs:GetQueueAttributes]
                 Resource: !GetAtt Jobs.Arn
+              # Command line sessions: fetch the uploaded files, and allow a terminal to connect.
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Documents.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix: "sessions/*"
+              - Effect: Allow
+                Action:
+                  - ssmmessages:CreateControlChannel
+                  - ssmmessages:CreateDataChannel
+                  - ssmmessages:OpenControlChannel
+                  - ssmmessages:OpenDataChannel
+                Resource: "*"
 
   TaskDefinition:
     Type: AWS::ECS::TaskDefinition
@@ -310,6 +325,8 @@ Resources:
           Essential: true
           Command: !If [HasWorker, !Ref WorkerCommand, !Ref AWS::NoValue]
           StopTimeout: 120
+          LinuxParameters:
+            InitProcessEnabled: true
           Environment:
             - {Name: MODEL_PROVIDER, Value: gemini}
             - {Name: GEMINI_MODEL, Value: !Ref GeminiModel}
