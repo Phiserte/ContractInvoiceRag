@@ -42,8 +42,8 @@ def test_tool_call_then_report_is_streamed():
 
 
 def test_tool_error_goes_back_to_the_model():
-    result, out = run(call("load_invoice", invoice_id="nope"), report(range(1, 9)))
-    assert "<- load_invoice FAILED" in out and result["verdict"] == "correct"
+    result, out = run(call("calculate", expression="x"), report(range(1, 9)))
+    assert "<- calculate FAILED" in out and result["verdict"] == "correct"
 
 
 def test_incomplete_report_is_rejected_then_fixed():

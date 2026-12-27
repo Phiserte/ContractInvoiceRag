@@ -9,3 +9,4 @@ inbox/
 db/chat_memory.sqlite*
 db/chat_thread
 eval/audit_run/
+db/build_log.txt

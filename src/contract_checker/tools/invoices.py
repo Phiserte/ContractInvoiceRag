@@ -1,5 +1,7 @@
 """Invoice lookup and history. Money is returned in dollars, as strings."""
+import calendar
 import re
+from datetime import date
 from decimal import Decimal
 
 from contract_checker.tools.db import query
@@ -11,6 +13,12 @@ CONTRACT_OF = """(SELECT doc_id FROM documents d WHERE d.kind='contract'
 
 def dollars(cents) -> str:
     return f"{(Decimal(str(cents)) / 100).normalize():f}"
+
+
+def month_end(month: str) -> str:
+    """The last day of YYYY-MM."""
+    year, number = map(int, month.split("-"))
+    return date(year, number, calendar.monthrange(year, number)[1]).isoformat()
 
 
 # Figures printed above or below the line table that the quantity rules depend on.

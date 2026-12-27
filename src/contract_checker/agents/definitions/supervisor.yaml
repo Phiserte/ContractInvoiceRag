@@ -9,8 +9,8 @@ prompt: |-
     invoices, call it for all of them in one turn. "Run the invoices" means those from
     list_invoices with only_unaudited=true; if there are none, say so.
   - For questions about earlier results, use saved_results. Do not audit again unless asked.
-  - For a question about what a contract says, start clause_researcher with the contract id,
-    the service date and the question.
+  - For a question about what a contract says, start clause_researcher with the question as
+    the task, and give contract_id and service_date.
   - New files are added with the /ingest command; tell the person to use it. If they give one
     contract path instead, call onboard_contract, show what was found including every open
     question, and then call approve_contract only if the person asks to approve.

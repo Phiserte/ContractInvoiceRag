@@ -14,7 +14,7 @@ from contract_checker.agents.graph import build_graph, initial_state
 from contract_checker.agents.llm import build_model
 from contract_checker.agents.registry import AGENTS
 from contract_checker.observability import span, tallying
-from contract_checker.tools.invoices import get_invoice
+from contract_checker.tools.invoices import get_invoice, month_end
 
 
 def log(text: str, end: str = "\n"):
@@ -44,10 +44,12 @@ def audit(invoice_id: str, model, settings: Settings, emit=log, labels: dict | N
 
 def _audit(invoice_id: str, model, settings: Settings, emit) -> dict:
     try:
-        get_invoice(invoice_id)  # fail early, before paying for a model call
+        invoice = get_invoice(invoice_id)  # fail early, before paying for a model call
         graph = build_graph(AGENTS["auditor"], model, settings)
         final, depth = {}, None  # depth of this audit's own events; it may run inside another graph
-        stream = graph.stream(initial_state(f"Audit invoice {invoice_id}.", invoice_id),
+        start = initial_state(f"Audit invoice {invoice_id}.", invoice_id, invoice["contract_id"] or "",
+                              month_end(invoice["service_month"]))
+        stream = graph.stream(start,
                               {"recursion_limit": settings.max_steps},
                               stream_mode=["messages", "updates", "values"], subgraphs=True)
         for namespace, mode, data in stream:

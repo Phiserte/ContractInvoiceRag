@@ -65,10 +65,11 @@ def make_tools(model, settings: Settings) -> dict:
         return {**report, "lines": [l for l in report["lines"] if l["status"] != "correct"]}
 
     def onboard_contract(contract_id: str, pdf_path: str) -> dict:
-        """Run the onboarding agent on a contract PDF inside the project folder. Saves a proposal only."""
+        """Run the onboarding agent on a contract PDF in the inbox folder, such as inbox/a.pdf.
+        Saves a proposal only."""
         path = (ROOT / pdf_path).resolve()
-        if not path.is_relative_to(ROOT) or path.suffix.lower() != ".pdf" or not path.is_file():
-            raise ValueError("pdf_path must be a .pdf file inside the project folder")
+        if not path.is_relative_to(ROOT / "inbox") or path.suffix.lower() != ".pdf" or not path.is_file():
+            raise ValueError("pdf_path must be a .pdf file inside the inbox folder")
         return extract(contract_id, path, model, settings)["proposal"]
 
     made = [StructuredTool.from_function(f) for f in (audit_invoice, onboard_contract, list_invoices,

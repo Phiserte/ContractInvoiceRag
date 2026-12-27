@@ -10,6 +10,7 @@ from langgraph.types import Command, RetryPolicy, interrupt
 
 from contract_checker.agents.breaker import MODEL_BREAKER, is_transient
 from contract_checker.agents.config import Settings
+from contract_checker.agents.policy import REMINDER, over_limit, request_calls
 from contract_checker.observability import event, span, tally
 from contract_checker.agents.registry import AGENTS, AgentSpec
 from contract_checker.agents.schemas import AuditReport, LineFinding, Status
@@ -63,6 +64,9 @@ MAX_UNASKED_AUDITS = 5
 
 class State(MessagesState):
     subject: str  # the invoice or document this run is about
+    # What the contract tools may read. Set by code and hidden from the model.
+    contract_id: str
+    service_date: str
     report: dict | None
     failure: str | None
 
@@ -92,7 +96,11 @@ def make_spawn_tool(spec: AgentSpec, model, settings: Settings) -> StructuredToo
     menu = "\n".join(f"- {n}: {AGENTS[n].description}" for n in spec.spawns)
 
     def spawn_agent(agent_name: str, task: str,
-                    messages: Annotated[list, InjectedState("messages")]) -> str:
+                    messages: Annotated[list, InjectedState("messages")],
+                    scope_contract: Annotated[str, InjectedState("contract_id")],
+                    scope_date: Annotated[str, InjectedState("service_date")],
+                    contract_id: str = "", service_date: str = "") -> str:
+        """contract_id and service_date (YYYY-MM-DD) say what to research. Ignored during an audit."""
         if agent_name not in spec.spawns:
             raise ValueError(f"agent_name must be one of {list(spec.spawns)}")
         asked = max((n for n, m in enumerate(messages) if m.type == "human"), default=0)
@@ -102,7 +110,10 @@ def make_spawn_tool(spec: AgentSpec, model, settings: Settings) -> StructuredToo
             raise ValueError(f"spawn limit of {settings.max_spawns} reached; use your own tools")
         child = build_graph(AGENTS[agent_name], model, settings)
         with span("agent", agent=agent_name, task=task, bind={"agent": agent_name}) as out:
-            result = child.invoke(initial_state(task), {"recursion_limit": settings.max_steps})
+            # A helper of an audit stays inside that audit's contract, whatever the model asked for.
+            state = initial_state(task, contract_id=scope_contract or contract_id,
+                                  service_date=scope_date if scope_contract else service_date)
+            result = child.invoke(state, {"recursion_limit": settings.max_steps})
             if result.get("failure"):
                 raise RuntimeError(result["failure"])
             out["result"] = result["messages"][-1].text
@@ -112,8 +123,9 @@ def make_spawn_tool(spec: AgentSpec, model, settings: Settings) -> StructuredToo
         spawn_agent, description=f"Start a helper agent for a focused sub-task. Available:\n{menu}")
 
 
-def initial_state(task: str, subject: str = "") -> dict:
-    return {"messages": [HumanMessage(task)], "subject": subject, "report": None, "failure": None}
+def initial_state(task: str, subject: str = "", contract_id: str = "", service_date: str = "") -> dict:
+    return {"messages": [HumanMessage(task)], "subject": subject, "contract_id": contract_id,
+            "service_date": service_date, "report": None, "failure": None}
 
 
 def build_graph(spec: AgentSpec, model, settings: Settings, checkpointer=None):
@@ -155,13 +167,17 @@ def build_graph(spec: AgentSpec, model, settings: Settings, checkpointer=None):
         call = request.tool_call
         with span("tool", agent=spec.name, tool=call["name"], tool_call_id=call["id"],
                   args=call["args"]) as out:
-            result = execute(request)
+            if blocked := over_limit(request.state["messages"], call):
+                event("guardrail.blocked", agent=spec.name, tool=call["name"], reason=blocked)
+                result = ToolMessage(blocked, tool_call_id=call["id"], name=call["name"], status="error")
+            else:
+                result = execute(request)
             message = result if isinstance(result, ToolMessage) else result.update["messages"][-1]
             out.update(status="error" if message.status == "error" else "ok", result=message.content)
         return result
 
     def remind(state: State):
-        return {"messages": [HumanMessage(f"Finish by calling {spec.submits}.")]}
+        return {"messages": [HumanMessage(f"{REMINDER}{spec.submits}.")]}
 
     def after_model(state: State):
         if state.get("failure"):
@@ -169,9 +185,11 @@ def build_graph(spec: AgentSpec, model, settings: Settings, checkpointer=None):
         if calls := state["messages"][-1].tool_calls:
             if any(c["name"] == "approve_contract" for c in calls):
                 return "approval"
-            return "confirm" if sum(c["name"] == "audit_invoice" for c in calls) > MAX_UNASKED_AUDITS else "tools"
+            many = (any(c["name"] == "audit_invoice" for c in calls)
+                    and len(request_calls(state["messages"], "audit_invoice")) > MAX_UNASKED_AUDITS)
+            return "confirm" if many else "tools"
         if spec.submits:
-            reminded = any(m.type == "human" and m.content == f"Finish by calling {spec.submits}."
+            reminded = any(m.type == "human" and m.content == f"{REMINDER}{spec.submits}."
                            for m in state["messages"])
             return END if reminded else "remind"
         return END
@@ -200,7 +218,9 @@ def build_graph(spec: AgentSpec, model, settings: Settings, checkpointer=None):
         """Ask before a large batch of paid audits."""
         calls = state["messages"][-1].tool_calls
         count = sum(c["name"] == "audit_invoice" for c in calls)
-        if interrupt({"prompt": f"\nThis will run {count} audits, each a paid model run. Continue?"}) is True:
+        total = len(request_calls(state["messages"], "audit_invoice"))
+        so_far = f" ({total} for this request)" if total > count else ""
+        if interrupt({"prompt": f"\nThis will run {count} audits{so_far}, each a paid model run. Continue?"}) is True:
             return Command(goto="tools")
         return Command(goto="model", update={"messages": [
             ToolMessage("The person declined this batch.", tool_call_id=c["id"], name=c["name"], status="error")

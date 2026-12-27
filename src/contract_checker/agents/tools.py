@@ -1,24 +1,31 @@
 """Tool registry. To add a tool: write a typed function with a docstring and add it to TOOLS."""
-import calendar
-from datetime import date
+from typing import Annotated
 
 from langchain_core.tools import tool
+from langgraph.prebuilt import InjectedState
 
 from contract_checker.onboarding.agent_tools import read_pages
 from contract_checker.retrieval.search import search
 from contract_checker.tools.calculator import calculate
-from contract_checker.tools.invoices import get_invoice, line_history, same_month_invoices
+from contract_checker.tools import invoices
+from contract_checker.tools.invoices import get_invoice, month_end, same_month_invoices
 from contract_checker.tools.rates import contract_rates, lookup_rates
 
 
-def search_contract(query: str, contract_id: str, service_date: str) -> list[dict]:
-    """Find contract and amendment clauses in force on service_date (YYYY-MM-DD).
+def search_contract(query: str, contract_id: Annotated[str, InjectedState("contract_id")],
+                    service_date: Annotated[str, InjectedState("service_date")]) -> list[dict]:
+    """Find clauses of the contract in question, and amendments in force for the service date.
 
     Returns up to 5 clauses with document id and page number. Results can miss the right
     clause, so try different wording before concluding that the contract says nothing.
     Ask in plain words about the rule; invoice item codes rarely appear in a contract.
     """
     return search(query, contract_id, service_date)
+
+
+def line_history(code: str, invoice_id: Annotated[str, InjectedState("subject")]) -> list[dict]:
+    """Lines with this code on EARLIER invoices of the same contract as this one, oldest first."""
+    return invoices.line_history(invoice_id, code)
 
 
 # Searches every audit needs. Running them here means the model cannot skip one or ask them one by one.
@@ -33,8 +40,7 @@ STANDARD_SEARCHES = (
 
 def standard_clauses(contract_id: str, service_month: str) -> list[dict]:
     """The clauses the standard searches find for this month, each listed once."""
-    year, month = map(int, service_month.split("-"))
-    day = date(year, month, calendar.monthrange(year, month)[1]).isoformat()
+    day = month_end(service_month)
     found = {}
     for question in STANDARD_SEARCHES:
         for hit in search(question, contract_id, day):
@@ -42,8 +48,8 @@ def standard_clauses(contract_id: str, service_month: str) -> list[dict]:
     return list(found.values())
 
 
-def load_invoice(invoice_id: str) -> dict:
-    """The invoice, its rates, the usual contract clauses, and earlier invoices for the same month.
+def load_invoice(invoice_id: Annotated[str, InjectedState("subject")]) -> dict:
+    """The invoice being audited, its rates, the usual contract clauses, and earlier invoices for the same month.
 
     rates has, per code, the rows in force during the service month, in US dollars. An empty list
     means there is no rate for that code. Several rows mean you must choose (role, volume tier, or

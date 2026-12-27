@@ -1,5 +1,5 @@
 name: clause_researcher
-description: Researches one contract question in depth. Give it the contract id, service date and question.
+description: Researches one contract question in depth.
 tools: [search_contract]
 prompt: |-
   You find what a contract says about one question. Search with several

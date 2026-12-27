@@ -14,7 +14,7 @@ def trace(tmp_path, monkeypatch, *messages):
 
 
 def test_tools_are_linked_to_the_model_call_that_asked(tmp_path, monkeypatch):
-    events = trace(tmp_path, monkeypatch, call("load_invoice", invoice_id="nope"), report(range(1, 9)))
+    events = trace(tmp_path, monkeypatch, call("calculate", expression="nope"), report(range(1, 9)))
     asked = next(e for e in events if e["event"] == "model_call.end")["requested_tools"][0]["tool_call_id"]
     tool = next(e for e in events if e["event"] == "tool.end")
     assert tool["tool_call_id"] == asked and tool["status"] == "error" and "nope" in tool["result"]
