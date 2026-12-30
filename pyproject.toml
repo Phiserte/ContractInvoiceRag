@@ -19,6 +19,7 @@ dependencies = [
     "langchain-google-genai>=4,<5",
     "boto3",
     "pyyaml",
+    "rich>=13",
     "langgraph-checkpoint-sqlite>=3,<4",
 ]
 

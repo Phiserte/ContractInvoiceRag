@@ -14,7 +14,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.errors import GraphRecursionError
 from langgraph.types import Command
 
-from contract_checker import document_log
+from contract_checker import document_log, results, terminal
 from contract_checker.agents.config import load_settings
 from contract_checker.agents.graph import build_graph, initial_state
 from contract_checker.agents.llm import build_model
@@ -25,56 +25,43 @@ from contract_checker.observability import span
 
 ROOT = Path(__file__).resolve().parents[2]
 INBOX = ROOT / "inbox"
-HELP = """Commands:
-  /ingest [file or folder]  add contracts, amendments and invoices (default: inbox/)
-  /contracts                approved contracts and ones waiting for review
-  /invoices                 invoices and their audit results
-  /status                   what is waiting
-  /revoke DOC_ID            remove a document and undo its rate changes (invoices: INV:number)
-  /new                      start a fresh conversation
-  /help                     this list
-  exit
-Or just ask, for example: run the invoices / why is INV-002 wrong?"""
-
-
 def describe(request: dict) -> str:
+    if "data" in request:
+        return terminal.approval(request["title"], request["data"])
     if "prompt" in request:
-        return request["prompt"]
-    p = request["proposal"]
-    rates = "\n".join(f"  {r['item_code']}: {r['amount']} per {r['unit']}, {r['valid_from']} to {r['valid_to']}"
-                      f"\n     p.{r['page']}: \"{r['quote']}\"" for r in p["rates"])
-    questions = "\n".join(f"  - {q}" for q in p["open_questions"]) or "  none"
-    return (f"\nApprove contract {request['contract_id']}?\n{p['provider']} -> {p['customer']}, "
-            f"{p['start_date']} to {p['end_date']}; renewal: {p['renewal']}\n{rates}\n{payment(p)}"
-            f"Open questions:\n{questions}" + "".join(f"\nSUSPICIOUS: {w}" for w in p.get("warnings", [])))
-
-
-def payment(p: dict) -> str:
-    term = p.get("payment_term")
-    return f"Payment due {term['days']} days after the invoice date, p.{term['page']}: \"{term['quote']}\"\n" if term else ""
+        return terminal.question(request["prompt"])
+    title = f"Approve contract {request['contract_id']}?"
+    return terminal.approval(title, {**request["proposal"], "contract_id": request["contract_id"]})
 
 
 def run_graph(graph, step, config: dict, ask, out) -> None:
     """Stream a graph to the end, pausing for the person whenever it interrupts."""
+    audited = {}  # tool call id -> invoice id
     while step is not None:
         waiting = []
         for namespace, mode, data in graph.stream(step, config, stream_mode=["messages", "updates", "custom"],
                                                   subgraphs=True):
             if mode == "custom":
-                out(data.get("progress", ""))
+                out(terminal.progress(data.get("progress", "")))
             elif mode == "messages":
                 chunk, meta = data
                 if not namespace and meta.get("langgraph_node") == "model" and chunk.text:
-                    out(chunk.text)
+                    out(terminal.clean(chunk.text))
             elif not namespace:
                 waiting += data.get("__interrupt__", ())
                 for update in data.values():
                     if isinstance(update, dict):
                         for m in update.get("messages", []):
                             for call in getattr(m, "tool_calls", []):
-                                out(f"\n-> {call['name']}({', '.join(map(str, call['args'].values()))[:100]})\n")
+                                out("\n" + terminal.step(call["name"], ", ".join(map(str, call["args"].values()))))
+                                if call["name"] == "audit_invoice":
+                                    audited[call["id"]] = call["args"].get("invoice_id")
+                            done = getattr(m, "tool_call_id", None)
+                            if done in audited and m.status != "error":
+                                if saved := results.load().get(audited.pop(done)):
+                                    out("\n" + terminal.report(saved))
                         if update.get("failure"):
-                            out(f"\nStopped: {update['failure']}\n")
+                            out("\n" + terminal.note(f"Stopped: {update['failure']}", "bold red"))
         step = None
         if waiting:
             request = waiting[0].value
@@ -109,20 +96,25 @@ def command(text: str, ingest, config: dict, ask, out) -> bool:
         run = {"configurable": {"thread_id": "ingest-" + str(uuid.uuid4())}, "recursion_limit": 1000}
         run_graph(ingest, {"paths": paths}, run, ask, out)
         done = ingest.get_state(run).values.get("done", [])
-        out("Summary:\n" + "".join(f"  {line}\n" for line in done))
+        out("Summary:\n" + "".join(f"  {terminal.clean(line)}\n" for line in done))
     elif name == "/contracts":
-        out("".join(f"  {c['contract_id']}: {c['status']}\n" for c in list_contracts()) or "  none\n")
+        out(terminal.contracts(list_contracts()))
     elif name == "/invoices":
-        out("".join(f"  {i['invoice_id']}  {i['contract_id']}  {i['service_month']}  {i['total']:>12}  "
-                    f"{i['verdict'] or 'not audited'}\n" for i in list_invoices()) or "  none\n")
+        out(terminal.invoices(list_invoices()))
+    elif name == "/show":
+        if saved := results.load().get(argument.strip()):
+            out(terminal.report(saved))
+        else:
+            out("No saved audit for that invoice. /invoices lists them; give one as /show INVOICE_ID\n")
     elif name == "/status":
         invoices, contracts = list_invoices(), list_contracts()
         waiting = [c["contract_id"] for c in contracts if c["status"] != "approved"]
         count = lambda v: sum(i["verdict"] == v for i in invoices)
-        out(f"  contracts: {len(contracts) - len(waiting)} approved, waiting: {', '.join(waiting) or 'none'}\n"
-            f"  invoices: {count('')} not audited, {count('correct')} correct, {count('incorrect')} incorrect, "
-            f"{count('needs_review')} need review\n"
-            f"  files in inbox: {len(ingest_files(''))}\n")
+        out(terminal.status([
+            ("contracts", f"{len(contracts) - len(waiting)} approved, waiting: {', '.join(waiting) or 'none'}"),
+            ("invoices", f"{count('')} not audited, {count('correct')} correct, {count('incorrect')} incorrect, "
+                         f"{count('needs_review')} need review"),
+            ("files in inbox", str(len(ingest_files(''))))]))
     elif name == "/revoke":
         doc_id = argument.strip()
         if not doc_id:
@@ -135,10 +127,22 @@ def command(text: str, ingest, config: dict, ask, out) -> bool:
             except ValueError as e:
                 out(f"{e}\n")
     elif name == "/help":
-        out(HELP + "\n")
+        out(terminal.help_screen())
     else:
         return False
     return True
+
+
+def line_editing(invoices: list[dict]):
+    """Arrow keys, history and tab completion, where the system has readline."""
+    try:
+        import readline
+    except ImportError:
+        return
+    words = [name.split()[0] for name, _ in terminal.COMMANDS] + [i["invoice_id"] for i in invoices]
+    readline.set_completer(lambda typed, n: ([w for w in words if w.startswith(typed)] + [None])[n])
+    readline.set_completer_delims(" ")
+    readline.parse_and_bind("tab: complete")
 
 
 def main():
@@ -163,10 +167,14 @@ def main():
 
         if graph.get_state(config()).next:  # the last session ended in the middle of a request
             thread = str(uuid.uuid4())
-        out("Contract checker. Type /help for commands, or just ask.\n")
+        busy = terminal.Busy(out, input)
+        invoices = list_invoices()
+        out(terminal.banner(f"{len(invoices)} invoices, {sum(not i['verdict'] for i in invoices)} not audited, "
+                            f"{len(ingest_files(''))} files in inbox/"))
+        line_editing(invoices)
         while True:
             try:
-                text = input("\n> ").strip()
+                text = input("\n\001\033[1;36m\002›\001\033[0m\002 " if terminal.interactive() else "\n> ").strip()
                 if text.lower() in ("exit", "quit"):
                     return 0
                 if not text:
@@ -176,18 +184,25 @@ def main():
                     out("Started a new conversation.\n")
                     continue
                 with span("chat_turn", query=text):
-                    if text.startswith("/"):
-                        if not command(text, ingest, config(), input, out):
-                            out("Unknown command. Type /help.\n")
-                    else:
-                        turn(graph, text, config(), input, out)
-            except (EOFError, KeyboardInterrupt):
+                    busy.start()
+                    try:
+                        if text.startswith("/"):
+                            if not command(text, ingest, config(), busy.ask, busy.out):
+                                busy.out(terminal.note(f"Unknown command {text.split()[0]}. Type /help.", "yellow"))
+                        else:
+                            turn(graph, text, config(), busy.ask, busy.out)
+                    finally:
+                        busy.stop()
+            except EOFError:
                 return 0
+            except KeyboardInterrupt:
+                out("\nStopped. Type exit to leave.\n")
+                thread = str(uuid.uuid4())
             except GraphRecursionError:
-                out("\nThat took too many steps and was stopped.\n")
+                out(terminal.note("That took too many steps and was stopped.", "bold red"))
                 thread = str(uuid.uuid4())
             except Exception as e:  # keep the session alive; a half-finished turn cannot be continued
-                out(f"\nRequest failed: {type(e).__name__}: {str(e)[:300]}\nStarting a new conversation.\n")
+                out(terminal.note(f"Request failed: {type(e).__name__}: {str(e)[:300]}\nStarting a new conversation.", "bold red"))
                 thread = str(uuid.uuid4())
 
 

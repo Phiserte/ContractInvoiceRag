@@ -133,7 +133,8 @@ def build_ingest(model, settings: Settings, checkpointer=None):
                 if kind == "invoice":
                     result = load_invoice(name, path, data, pending["warnings"], f["sha256"])
                 else:
-                    if not interrupt({"prompt": describe(f"\nApprove this {kind} from {name}?", data)}):
+                    title = f"Approve this {kind} from {name}?"
+                    if not interrupt({"prompt": describe(f"\n{title}", data), "title": title, "data": data}):
                         result = f"{name}: not approved, nothing saved"
                     elif kind == "contract":
                         proposals.approve(doc_id)
