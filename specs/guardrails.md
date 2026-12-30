@@ -1,7 +1,21 @@
 # Guardrails: prompt injection, RAG poisoning, tool misuse
 
 Status: phase 0 (attack tests) skipped. Scoped ids and tool limits from phase 1 are done; the token
-budget is not. Phases 2 to 4 are not started.
+budget is not. Phases 2 and 3 are built and tested with a scripted model, not yet with a real one.
+Phase 4 and quarantined extraction are not started.
+
+What phases 2 and 3 do not do:
+- `verify.py` cannot judge quantities. With every line marked correct, it kept all 25 clean invoices
+  in `data/eval` and still caught 15 of the 25 wrong ones (measured on the database, not on a model).
+- Charges worked out from a rule, such as a minimum call-out balance, become `needs_review`.
+- A pass-through line rests on the third-party amount the supplier prints.
+- Term and payment days are checked only for contracts onboarded and approved here. The term check
+  ignores renewal, so later months become `needs_review`.
+- The hidden-text scan misses text inside embedded forms, covered by images, or matching a coloured
+  background. It flagged none of the 86 project PDFs.
+- Documents built into the database, or added before this change, cannot be revoked.
+- The approver is the operating system user (or `APPROVER`); there is no login.
+- Retrieved text reaches the model as JSON with document and page; no extra delimiters were added.
 
 ## Principle
 Assume any document can carry instructions and the model can be fooled. The limits that matter are

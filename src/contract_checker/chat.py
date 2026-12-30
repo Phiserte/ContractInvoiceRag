@@ -14,6 +14,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.errors import GraphRecursionError
 from langgraph.types import Command
 
+from contract_checker import document_log
 from contract_checker.agents.config import load_settings
 from contract_checker.agents.graph import build_graph, initial_state
 from contract_checker.agents.llm import build_model
@@ -29,6 +30,7 @@ HELP = """Commands:
   /contracts                approved contracts and ones waiting for review
   /invoices                 invoices and their audit results
   /status                   what is waiting
+  /revoke DOC_ID            remove a document and undo its rate changes (invoices: INV:number)
   /new                      start a fresh conversation
   /help                     this list
   exit
@@ -43,7 +45,13 @@ def describe(request: dict) -> str:
                       f"\n     p.{r['page']}: \"{r['quote']}\"" for r in p["rates"])
     questions = "\n".join(f"  - {q}" for q in p["open_questions"]) or "  none"
     return (f"\nApprove contract {request['contract_id']}?\n{p['provider']} -> {p['customer']}, "
-            f"{p['start_date']} to {p['end_date']}; renewal: {p['renewal']}\n{rates}\nOpen questions:\n{questions}")
+            f"{p['start_date']} to {p['end_date']}; renewal: {p['renewal']}\n{rates}\n{payment(p)}"
+            f"Open questions:\n{questions}" + "".join(f"\nSUSPICIOUS: {w}" for w in p.get("warnings", [])))
+
+
+def payment(p: dict) -> str:
+    term = p.get("payment_term")
+    return f"Payment due {term['days']} days after the invoice date, p.{term['page']}: \"{term['quote']}\"\n" if term else ""
 
 
 def run_graph(graph, step, config: dict, ask, out) -> None:
@@ -115,6 +123,17 @@ def command(text: str, ingest, config: dict, ask, out) -> bool:
             f"  invoices: {count('')} not audited, {count('correct')} correct, {count('incorrect')} incorrect, "
             f"{count('needs_review')} need review\n"
             f"  files in inbox: {len(ingest_files(''))}\n")
+    elif name == "/revoke":
+        doc_id = argument.strip()
+        if not doc_id:
+            out("Give a document id, for example /revoke C01 or /revoke INV:C01-1014\n")
+        elif ask(f"Revoke {doc_id}? Type yes to confirm: ").strip().lower() != "yes":
+            out("Nothing changed.\n")
+        else:
+            try:
+                out(document_log.revoke(doc_id) + "\n")
+            except ValueError as e:
+                out(f"{e}\n")
     elif name == "/help":
         out(HELP + "\n")
     else:

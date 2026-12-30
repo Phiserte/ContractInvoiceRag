@@ -15,6 +15,7 @@ from contract_checker.observability import event, span, tally
 from contract_checker.agents.registry import AGENTS, AgentSpec
 from contract_checker.agents.schemas import AuditReport, LineFinding, Status
 from contract_checker.agents.tools import TOOLS
+from contract_checker.agents.verify import verify
 from contract_checker.onboarding.agent_tools import submit_proposal
 from contract_checker.tools.invoices import get_invoice
 
@@ -83,7 +84,7 @@ def submit_report(verdict: Status, lines: list[LineFinding], summary: str,
     statuses = {l.status for l in lines}
     if verdict == "correct" and statuses != {"correct"}:
         raise ValueError("verdict cannot be 'correct' while a line is not")
-    report = AuditReport(verdict=verdict, lines=lines, summary=summary).model_dump()
+    report = verify(invoice_id, AuditReport(verdict=verdict, lines=lines, summary=summary)).model_dump()
     return Command(update={"report": report,
                            "messages": [ToolMessage("Report accepted.", tool_call_id=tool_call_id)]})
 

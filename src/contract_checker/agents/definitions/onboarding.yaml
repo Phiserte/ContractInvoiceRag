@@ -11,6 +11,7 @@ prompt: |-
      - start and end of the first term, and what the contract says about renewal
      - every price, fee, free allowance, minimum and cap, each with its page and exact quote.
        A price that changes over time or by volume is one entry per period or band.
+     - the payment term in days, if one is stated, with its page and exact quote
 
   Rules:
   - Record only what the contract states. Never invent or work out an amount.

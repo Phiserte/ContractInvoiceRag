@@ -16,7 +16,7 @@ from pypdf import PdfReader
 
 from contract_checker.agents.config import Settings
 from contract_checker.database import query
-from contract_checker.ingest import readers, store
+from contract_checker.ingest import readers, scan, store
 from contract_checker.observability import event
 from contract_checker.onboarding import store as proposals
 from contract_checker.onboarding.run import extract
@@ -56,9 +56,13 @@ def describe(title: str, data: dict) -> str:
     for r in data.get("rates", []):
         lines.append(f"  {r['item_code']}: {r['amount']} per {r['unit']}, {r['valid_from']} to {r['valid_to']}")
         lines.append(f"     p.{r['page']}: \"{r['quote']}\"")
-    if data.get("ended_codes"):
-        lines.append(f"  ends: {', '.join(data['ended_codes'])}")
+    if term := data.get("payment_term"):
+        lines.append(f"  payment due {term['days']} days after the invoice date, p.{term['page']}: \"{term['quote']}\"")
+    if data.get("changes"):
+        lines.append("  Rates before and after:")
+        lines += [f"     {c}" for c in data["changes"]]
     lines += [f"  CHECK: {q}" for q in data.get("open_questions", [])]
+    lines += [f"  SUSPICIOUS: {w}" for w in data.get("warnings", [])]
     return "\n".join(lines)
 
 
@@ -103,12 +107,16 @@ def build_ingest(model, settings: Settings, checkpointer=None):
                 data = extract(doc_id, Path(path), model, settings)["proposal"]
                 return {"pending": {"doc_id": doc_id, "data": data}}
             if kind == "amendment":
-                data = readers.read_amendment(model, read_pdf(path), store.contracts()).model_dump()
+                pages = read_pdf(path)
+                data = readers.read_amendment(model, pages, store.contracts()).model_dump()
+                data["warnings"] = store.unnamed_parties(data["contract_id"], pages) + scan.warnings(path, pages)
+                data["changes"] = store.rate_changes(data)
                 return {"pending": {"doc_id": document_id(path), "data": data}}
             if kind == "invoice":
-                invoice = readers.read_invoice(model, read_pdf(path))
+                pages = read_pdf(path)
+                invoice = readers.read_invoice(model, pages)
                 return {"pending": {"doc_id": invoice.number, "data": invoice.model_dump(),
-                                    "warnings": readers.sum_warnings(invoice)}}
+                                    "warnings": readers.sum_warnings(invoice) + scan.warnings(path, pages)}}
             raise ValueError("not a contract, amendment or invoice")
         except Exception as e:
             event("ingest.failed", file=name, error=f"{type(e).__name__}: {e}")
@@ -123,7 +131,7 @@ def build_ingest(model, settings: Settings, checkpointer=None):
             doc_id, data = pending["doc_id"], pending["data"]
             try:
                 if kind == "invoice":
-                    result = load_invoice(name, path, data, pending["warnings"])
+                    result = load_invoice(name, path, data, pending["warnings"], f["sha256"])
                 else:
                     if not interrupt({"prompt": describe(f"\nApprove this {kind} from {name}?", data)}):
                         result = f"{name}: not approved, nothing saved"
@@ -131,7 +139,7 @@ def build_ingest(model, settings: Settings, checkpointer=None):
                         proposals.approve(doc_id)
                         result = f"{name}: contract {doc_id} approved with {len(data['rates'])} rates"
                     else:
-                        store.add_amendment(doc_id, data, name, read_pdf(path))
+                        store.add_amendment(doc_id, data, name, read_pdf(path), f["sha256"])
                         result = f"{name}: amendment {doc_id} applied to {data['contract_id']}"
                 if result and ("approved with" in result or "applied to" in result or "loaded as" in result):
                     store.record(f["sha256"], name, kind, doc_id)
@@ -139,7 +147,7 @@ def build_ingest(model, settings: Settings, checkpointer=None):
                 result = f"{name}: failed, {e}"
         return {"at": state["at"] + 1, "pending": None, "done": state["done"] + ([result] if result else [])}
 
-    def load_invoice(name: str, path: str, data: dict, warnings: list[str]) -> str:
+    def load_invoice(name: str, path: str, data: dict, warnings: list[str], sha256: str) -> str:
         number = data["number"]
         if store.invoice_exists(number):
             return f"{name}: invoice number {number} is already loaded. Possible duplicate, please check."
@@ -153,7 +161,7 @@ def build_ingest(model, settings: Settings, checkpointer=None):
             matches = [answer]
         if warnings and not interrupt({"prompt": f"{name}: {'; '.join(warnings)}. Load it for audit anyway?"}):
             return f"{name}: not loaded"
-        store.add_invoice(data, matches[0], name, read_pdf(path))
+        store.add_invoice(data, matches[0], name, read_pdf(path), sha256)
         return f"{name}: invoice {number} loaded as part of contract {matches[0]}"
 
     def more(state: Ingest):

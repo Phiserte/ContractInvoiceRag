@@ -2,6 +2,7 @@
 import re
 from datetime import date, timedelta
 
+from contract_checker import document_log
 from contract_checker.database import is_postgres, query, write
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS ingested_files(
@@ -39,11 +40,44 @@ def matching_contracts(seller: str, buyer: str) -> list[str]:
             if same_party(c["provider"], seller) and same_party(c["customer"], buyer)]
 
 
+def unnamed_parties(contract_id: str, pages: list[str]) -> list[str]:
+    """A warning if the text does not name both parties of the contract it is said to change."""
+    c = next(c for c in contracts() if c["contract_id"] == contract_id)
+
+    def words(s):
+        return " " + " ".join(re.findall(r"[a-z0-9]+", s.lower())) + " "
+
+    text = words(" ".join(pages))
+    missing = [name for name in (c["provider"], c["customer"])
+               if words(re.sub(r"\(.*?\)|,.*|\b(Inc|LLC|Ltd|Corp|Corporation|Company)\b\.?", " ", name)) not in text]
+    return [f"the document does not name {name}, a party of contract {contract_id}" for name in missing]
+
+
+def rate_changes(amendment: dict) -> list[str]:
+    """Before and after, for the person approving."""
+    effective, lines = amendment["effective_date"], []
+
+    def now(code):
+        rows = query("SELECT amount, unit, valid_from, valid_to FROM rates WHERE contract_id=? AND item_code=? "
+                     "AND valid_to>=? ORDER BY valid_from, amount", (amendment["contract_id"], code, effective))
+        return "; ".join(f"{r['amount']} per {r['unit']}, {r['valid_from']} to {r['valid_to']}" for r in rows) or "none"
+
+    new = {}
+    for r in amendment["rates"]:
+        new.setdefault(r["item_code"], []).append(
+            f"{r['amount']} per {r['unit']}, {max(r['valid_from'], effective)} to {r['valid_to']}")
+    ended = {e["item_code"]: e for e in amendment["ended_codes"]}
+    for code in sorted({*new, *ended}):
+        after = "; ".join(new.get(code, [])) or f"ENDS (p.{ended[code]['page']}: \"{ended[code]['quote']}\")"
+        lines.append(f"{code}\n       before: {now(code)}\n       after:  {after}")
+    return lines
+
+
 def invoice_exists(number: str) -> bool:
     return bool(query("SELECT 1 FROM invoices WHERE invoice_id=?", (number,)))
 
 
-def add_invoice(invoice: dict, contract_id: str, filename: str, pages: list[str]):
+def add_invoice(invoice: dict, contract_id: str, filename: str, pages: list[str], sha256: str = ""):
     """Stored under the contract's party names, which is how audits find the contract."""
     c = next(c for c in contracts() if c["contract_id"] == contract_id)
     number, doc_id = invoice["number"], "INV:" + invoice["number"]
@@ -61,14 +95,15 @@ def add_invoice(invoice: dict, contract_id: str, filename: str, pages: list[str]
     statements += [("INSERT INTO invoice_lines VALUES(?,?,?,?,?,?,?)",
                     (number, n, l["code"], l["description"], l["quantity"], l["unit_price"] * 100,
                      cents(l["amount"]))) for n, l in enumerate(invoice["lines"], 1)]
-    write(statements)
+    write(statements + document_log.approval(doc_id, "invoice", sha256))
 
 
-def add_amendment(doc_id: str, amendment: dict, filename: str, pages: list[str]):
+def add_amendment(doc_id: str, amendment: dict, filename: str, pages: list[str], sha256: str = ""):
     """New prices apply from the effective date; the old rows end the day before."""
     from contract_checker.retrieval.chunker import chunk_amendment
     from contract_checker.retrieval.index import embed
 
+    document_log.ensure_tables()
     contract_id, effective = amendment["contract_id"], amendment["effective_date"]
     before = (date.fromisoformat(effective) - timedelta(days=1)).isoformat()
     c = next(c for c in contracts() if c["contract_id"] == contract_id)
@@ -86,8 +121,10 @@ def add_amendment(doc_id: str, amendment: dict, filename: str, pages: list[str])
                            (chunk_id, doc_id, x.page, x.section_hint, x.text, 1, effective, v.tobytes())))
         if not is_postgres():
             statements.append(("INSERT INTO contract_chunks_fts(rowid,text) VALUES(?,?)", (chunk_id, x.text)))
-    changed = {r["item_code"] for r in amendment["rates"]} | set(amendment["ended_codes"])
-    for code in sorted(changed):
+    changed = sorted({r["item_code"] for r in amendment["rates"]} | {e["item_code"] for e in amendment["ended_codes"]})
+    statements += document_log.approval(doc_id, "amendment", sha256)
+    statements += document_log.replaced(doc_id, contract_id, changed)  # read before anything changes
+    for code in changed:
         statements.append(("DELETE FROM rates WHERE contract_id=? AND item_code=? AND valid_from>=?",
                            (contract_id, code, effective)))
         statements.append(("UPDATE rates SET valid_to=? WHERE contract_id=? AND item_code=? AND valid_to>=?",

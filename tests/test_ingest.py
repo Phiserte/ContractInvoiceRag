@@ -23,6 +23,7 @@ def ingest(tmp_path, monkeypatch, *messages, answers=("yes",)):
     file = tmp_path / "bill.pdf"
     file.write_bytes(b"not really a pdf")
     monkeypatch.setattr(ingest_graph, "read_pdf", lambda path: [PAGE])
+    monkeypatch.setattr(ingest_graph.scan, "hidden_text", lambda path: [])  # the file is not a real PDF
     graph = ingest_graph.build_ingest(Scripted(messages=iter(messages)), Settings(), InMemorySaver())
     replies, seen = iter(answers), []
     config = {"configurable": {"thread_id": "t"}, "recursion_limit": 100}

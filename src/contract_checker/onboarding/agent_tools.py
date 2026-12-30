@@ -25,6 +25,15 @@ class Rate(BaseModel):
     quote: str = Field(description="Words copied exactly from that page that state this amount")
 
 
+class Clause(BaseModel):
+    page: int
+    quote: str = Field(description="Words copied exactly from that page")
+
+
+class PaymentTerm(Clause):
+    days: int = Field(description="Days after the invoice date that payment is due")
+
+
 class Proposal(BaseModel):
     provider: str
     customer: str
@@ -33,10 +42,20 @@ class Proposal(BaseModel):
     renewal: str = Field(description="What the contract says about renewal, or 'none stated'")
     rates: list[Rate]
     open_questions: list[str] = Field(description="Anything unclear that the reviewer must check")
+    payment_term: PaymentTerm | None = Field(None, description="null if no number of days is stated")
 
 
 def plain(text: str) -> str:
     return " ".join(text.split()).lower()
+
+
+def quoted(clause: Clause, pages: list[str]) -> str | None:
+    """What is wrong with a clause's page and quote. None if they hold."""
+    if not 1 <= clause.page <= len(pages):
+        return "there is no such page"
+    if not clause.quote.strip() or plain(clause.quote) not in plain(pages[clause.page - 1]):
+        return "the quote is not on that page"
+    return None
 
 
 def problems(proposal: Proposal, pages: list[str]) -> list[str]:
@@ -49,6 +68,11 @@ def problems(proposal: Proposal, pages: list[str]) -> list[str]:
             found.append(f"{name} is not a YYYY-MM-DD date")
     if not proposal.rates:
         found.append("no rates were given")
+    if term := proposal.payment_term:
+        if why := quoted(term, pages):
+            found.append(f"payment_term: {why}")
+        elif str(term.days) not in re.findall(r"\d+", term.quote):
+            found.append(f"payment_term: {term.days} days is not written in the quote")
     for r in proposal.rates:
         label = f"{r.item_code} (page {r.page})"
         if not 1 <= r.page <= len(pages):

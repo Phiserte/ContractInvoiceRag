@@ -5,6 +5,7 @@
   python -m contract_checker.onboarding.run approve C01
 Extracting calls the model, so it costs money. Approving does not.
 """
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -16,6 +17,7 @@ from contract_checker.agents.graph import build_graph, initial_state
 from contract_checker.agents.llm import build_model
 from contract_checker.agents.registry import AGENTS
 from contract_checker.observability import span, tallying
+from contract_checker.ingest import scan
 from contract_checker.onboarding import store
 
 
@@ -31,7 +33,11 @@ def extract(doc_id: str, pdf: Path, model, settings) -> dict:
         out.update(usage=usage)
     if not final.get("report"):
         raise RuntimeError(final.get("failure") or "the agent did not submit a proposal")
-    return {"proposal": final["report"], "usage": usage}
+    # Added by code after the agent is done: the model can neither see nor change these.
+    proposal = {**final["report"], "sha256": hashlib.sha256(pdf.read_bytes()).hexdigest(),
+                "warnings": scan.warnings(str(pdf), pages)}
+    store.save_proposal(doc_id, proposal)
+    return {"proposal": proposal, "usage": usage}
 
 
 def main(argv: list[str]) -> int:

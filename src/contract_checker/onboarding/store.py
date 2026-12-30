@@ -5,6 +5,7 @@ which are written when a person approves.
 """
 import json
 
+from contract_checker import document_log
 from contract_checker.database import query, write
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS contract_proposals(
@@ -61,5 +62,5 @@ def approve(doc_id: str) -> dict:
                     (doc_id, r["item_code"], r["description"], r["unit"], r["amount"],
                      r["valid_from"], r["valid_to"], doc_id, r["page"])) for r in p["rates"]]
     statements.append(("UPDATE contract_proposals SET status=? WHERE doc_id=?", ("approved", doc_id)))
-    write(statements)
+    write(statements + document_log.approval(doc_id, "contract", p.get("sha256", "")))
     return {"rates": len(p["rates"]), "chunks": len(chunks), "pages": len(pages)}

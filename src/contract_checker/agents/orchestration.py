@@ -70,7 +70,10 @@ def make_tools(model, settings: Settings) -> dict:
         path = (ROOT / pdf_path).resolve()
         if not path.is_relative_to(ROOT / "inbox") or path.suffix.lower() != ".pdf" or not path.is_file():
             raise ValueError("pdf_path must be a .pdf file inside the inbox folder")
-        return extract(contract_id, path, model, settings)["proposal"]
+        proposal = extract(contract_id, path, model, settings)["proposal"]
+        # The flagged passages are for the person at approval; they are not fed back into a model.
+        flagged = proposal.pop("warnings")
+        return {**proposal, "warnings": f"{len(flagged)}, shown to the person at approval"}
 
     made = [StructuredTool.from_function(f) for f in (audit_invoice, onboard_contract, list_invoices,
                                                        list_contracts, saved_results)]

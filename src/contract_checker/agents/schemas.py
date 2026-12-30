@@ -12,6 +12,7 @@ class LineFinding(BaseModel):
     billed_amount: str
     expected_amount: str | None = Field(description="null if it cannot be determined")
     reason: str
+    rate_code: str | None = Field(None, description="item_code of the contract rate applied; null if none")
     citations: list[str] = Field(description="Sources as 'DOC_ID p.N', e.g. 'O p.47'")
 
 

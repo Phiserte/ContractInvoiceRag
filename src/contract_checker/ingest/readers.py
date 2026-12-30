@@ -7,19 +7,27 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field, ValidationError
 
 from contract_checker.agents.breaker import MODEL_BREAKER
+from contract_checker.ingest.store import same_party
 from contract_checker.observability import event, tally
-from contract_checker.onboarding.agent_tools import Proposal, Rate, problems
+from contract_checker.onboarding.agent_tools import Clause, Proposal, Rate, problems, quoted
 
 
 class Kind(BaseModel):
     kind: Literal["contract", "amendment", "invoice", "other"]
 
 
+class EndedCode(Clause):
+    item_code: str
+
+
 class Amendment(BaseModel):
     contract_id: str = Field(description="Which of the listed contracts this changes")
+    provider: str = Field("", description="Supplier named in this amendment; empty if it names none")
+    customer: str = Field("", description="Customer named in this amendment; empty if it names none")
     effective_date: str = Field(description="YYYY-MM-DD")
     rates: list[Rate] = Field(description="New or changed prices only, using the contract's item codes")
-    ended_codes: list[str] = Field(description="Item codes of services this amendment terminates")
+    ended_codes: list[EndedCode] = Field(description="Services this amendment terminates, each with its "
+                                                     "item code, page and exact quote")
     summary: str
     open_questions: list[str]
 
@@ -77,12 +85,21 @@ def classify(model, pages: list[str]) -> str:
 
 
 def read_amendment(model, pages: list[str], contracts: list[dict]) -> Amendment:
-    known = {c["contract_id"] for c in contracts}
+    known = {c["contract_id"]: c for c in contracts}
 
     def check(a: Amendment):
         found = [] if a.contract_id in known else [f"contract_id must be one of {sorted(known)}"]
         probe = Proposal(provider="-", customer="-", start_date=a.effective_date, end_date=a.effective_date,
                          renewal="-", rates=a.rates, open_questions=[])
+        if contract := known.get(a.contract_id):
+            for role in ("provider", "customer"):
+                if (named := getattr(a, role)) and not same_party(named, contract[role]):
+                    found.append(f"the {role} {named!r} is not the {role} of contract {a.contract_id}")
+            for e in a.ended_codes:
+                if e.item_code not in contract["codes"]:
+                    found.append(f"ended code {e.item_code} is not a code of contract {a.contract_id}")
+                if why := quoted(e, pages):
+                    found.append(f"ended code {e.item_code}: {why}")
         return found + [p for p in problems(probe, pages) if p != "no rates were given"]
 
     return ask(model, Amendment, "Read this contract amendment. Contracts and their item codes: "
